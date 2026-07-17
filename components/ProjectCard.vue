@@ -1,21 +1,47 @@
 <template>
   <article class="project card">
     <div class="project__header">
-      <h3 class="project__title">
-        <NuxtLink v-if="project.link" :to="project.link">{{ project.title }}</NuxtLink>
-        <span v-else>{{ project.title }}</span>
-      </h3>
-      <span v-if="project.inProgress" class="project__status">In progress</span>
+      <div>
+        <p class="project__category">{{ project.category }}</p>
+        <h3 class="project__title">
+          <NuxtLink v-if="project.link" :to="project.link">{{ project.title }}</NuxtLink>
+          <span v-else>{{ project.title }}</span>
+        </h3>
+      </div>
+      <span v-if="project.status" class="project__status">{{ project.status }}</span>
     </div>
-    <p class="project__tagline">{{ project.tagline }}</p>
-    <div v-if="project.stack?.length" class="project__tools">
-      <span class="project__tools-label">Tools</span>
+
+    <div class="project__section">
+      <span class="project__label">Problem</span>
+      <p class="project__body">{{ project.problem }}</p>
+    </div>
+
+    <div class="project__section">
+      <span class="project__label">System design</span>
+      <p class="project__body">{{ project.design }}</p>
+    </div>
+
+    <div class="project__section" v-if="project.decisions?.length">
+      <span class="project__label">Key decisions</span>
+      <ul class="project__decisions">
+        <li v-for="decision in project.decisions" :key="decision">{{ decision }}</li>
+      </ul>
+    </div>
+
+    <div class="project__section">
+      <span class="project__label">Result</span>
+      <p class="project__body">{{ project.result }}</p>
+    </div>
+
+    <div v-if="project.technologies?.length" class="project__tools">
+      <span class="project__label">Technologies</span>
       <div class="stack">
-        <span v-for="s in project.stack" :key="s" class="badge">{{ s }}</span>
+        <span v-for="tech in project.technologies" :key="tech" class="badge">{{ tech }}</span>
       </div>
     </div>
+
     <div v-if="project.link" class="cta">
-      <NuxtLink :to="project.link" class="btn">Learn more</NuxtLink>
+      <NuxtLink :to="project.link" class="btn">View case study</NuxtLink>
     </div>
   </article>
 </template>
@@ -24,11 +50,14 @@
 defineProps<{
   project: {
     title: string
-    tagline?: string
-    stack?: string[]
+    category: string
+    problem: string
+    design: string
+    decisions?: string[]
+    result: string
+    technologies?: string[]
     link?: string
-    github?: string
-    inProgress?: boolean
+    status?: string
   }
 }>()
 </script>
@@ -38,50 +67,73 @@ defineProps<{
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 16px;
 }
+
+.project__category {
+  margin: 0 0 6px;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 .project__title {
   margin: 0;
-  flex: 1;
-  min-width: 0;
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
-  color: var(--text);
+  font-size: 1.3rem;
+  line-height: 1.15;
 }
+
 .project__title a {
   color: inherit;
   text-decoration: none;
 }
+
 .project__status {
   flex-shrink: 0;
   font-size: 0.65rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--accent-2);
-  background: color-mix(in lab, var(--accent) 18%, transparent);
-  border: 1px solid color-mix(in lab, var(--accent) 40%, transparent);
-  padding: 4px 8px;
-  border-radius: 6px;
-}
-.project__tagline {
-  line-height: 1.55;
-}
-.project__tools {
-  margin-top: 4px;
-}
-.project__tools-label {
-  display: block;
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--muted);
-  margin-bottom: 8px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  padding: 4px 8px;
+  border-radius: 999px;
 }
+
+.project__section,
+.project__tools {
+  display: grid;
+  gap: 8px;
+}
+
+.project__label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.project__body {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.project__decisions {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+.project__decisions li + li {
+  margin-top: 8px;
+}
+
 .cta {
-  margin-top: 14px;
+  margin-top: 4px;
 }
 </style>

@@ -7,7 +7,8 @@ export default defineNuxtConfig({
   app: {
     baseURL: "/", // Root-level site (since repo name = austindi.github.io)
     head: {
-      title: "Dave Austin — Data Engineer | AI Systems Builder | Scalable Data Platforms",
+      title: "Dave Austin | Software Engineer for Reliable Systems",
+      titleTemplate: "%s",
       link: [
         { rel: "icon", type: "image/png", href: "/favicon.png" },
       ],
@@ -16,8 +17,16 @@ export default defineNuxtConfig({
         {
           name: "description",
           content:
-            "Portfolio of software and data engineering projects by Dave Austin.",
+            "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, AI workflows, and distributed computing.",
         },
+        { property: "og:site_name", content: "Dave Austin" },
+        { property: "og:type", content: "website" },
+        { property: "og:title", content: "Dave Austin | Software Engineer for Reliable Systems" },
+        { property: "og:description", content: "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, AI workflows, and distributed computing." },
+        { property: "og:url", content: "https://austindi.github.io/" },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: "Dave Austin | Software Engineer for Reliable Systems" },
+        { name: "twitter:description", content: "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, AI workflows, and distributed computing." },
       ],
     },
   },
