@@ -7,14 +7,15 @@
         <div>
           <p class="footer__eyebrow">Dave Austin</p>
           <p class="footer__summary">
-            Data engineering, workflow reliability, and AI-assisted operational systems.
+            Software engineer building reliable systems across data platforms, AI infrastructure, and distributed workflows.
           </p>
         </div>
         <div class="footer__links">
           <a href="mailto:austindi1133@gmail.com">austindi1133@gmail.com</a>
           <a href="https://github.com/austindi" target="_blank" rel="noopener noreferrer">GitHub</a>
           <a href="https://www.linkedin.com/in/dave-austin-ph-d-616865a9" target="_blank" rel="noopener noreferrer">LinkedIn</a>
-          <a href="/Data_Engineering_Resume.pdf" download>Resume</a>
+          <NuxtLink to="/about">About</NuxtLink>
+          <NuxtLink to="/projects">Projects</NuxtLink>
         </div>
         <p class="footer__meta">© {{ new Date().getFullYear() }} Dave Austin</p>
       </div>

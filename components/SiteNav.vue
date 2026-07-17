@@ -4,7 +4,7 @@
       <NuxtLink to="/" class="brand" @click="closeMenu">
         <span class="brand__dot" aria-hidden="true" />
         <span>
-          <span class="brand__eyebrow">Portfolio</span>
+          <span class="brand__eyebrow">{{ roleLabels.join(" · ") }}</span>
           <span class="brand__name">Dave Austin</span>
         </span>
       </NuxtLink>
@@ -62,19 +62,18 @@
 </template>
 
 <script setup lang="ts">
+import { roleLabels } from "@/data/siteContent";
+
 const menuOpen = ref(false);
 const route = useRoute();
 
 const navLinks = [
   { label: "Home", to: "/" },
-  { label: "Systems", to: "/#projects" },
-  { label: "Experience", to: "/#experience" },
-  { label: "Skills", to: "/#skills" },
-  { label: "Education", to: "/#education" },
-  { label: "Certifications", to: "/#certifications" },
+  { label: "About", to: "/about" },
+  { label: "Experience", to: "/experience" },
+  { label: "Projects", to: "/projects" },
   { label: "Research", to: "/phd-overview" },
   { label: "Blogs", to: "/blogs" },
-  { label: "Photos", to: "/photos" },
 ];
 
 function closeMenu() {
