@@ -7,8 +7,8 @@
         </div>
         <h1 class="h1">RPA Workflow Capture & Execution System</h1>
         <span class="project-status">In progress</span>
-        <p class="section__desc" style="max-width: 72ch; margin-top: 12px">
-          Browser-based automation platform designed to convert human operational workflows into executable software processes. Captures user interactions from the browser, transforms them into structured workflow events, and persists them in a semi-structured data model for execution, monitoring, and evolution.
+        <p class="section__desc project-lead">
+          I’m building a browser-based automation system that records manual workflows, turns them into structured execution plans, and runs them as monitored software instead of brittle one-off scripts.
         </p>
       </div>
     </section>
@@ -131,8 +131,26 @@ const technologies = [
 </script>
 
 <style scoped>
+.section {
+  padding: 26px 0;
+}
+
+.section.hero {
+  padding-top: 44px;
+  padding-bottom: 30px;
+}
+
 .page-header {
   margin-bottom: 20px;
+}
+
+.section__title {
+  margin: 0 0 14px;
+}
+
+.project-lead {
+  max-width: 68ch;
+  margin-top: 12px;
 }
 
 .project-status {
@@ -141,9 +159,9 @@ const technologies = [
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--accent-2);
-  background: color-mix(in lab, var(--accent) 18%, transparent);
-  border: 1px solid color-mix(in lab, var(--accent) 40%, transparent);
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   padding: 4px 8px;
   border-radius: 6px;
   margin-top: 8px;
@@ -152,12 +170,14 @@ const technologies = [
 .proj-desc {
   max-width: 72ch;
   line-height: 1.65;
+  margin: 0;
 }
 
 .tech-list {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+  margin-top: 8px;
 }
 
 .badge {
@@ -167,29 +187,25 @@ const technologies = [
   background: color-mix(in lab, var(--accent) 12%, transparent);
   border: 1px solid color-mix(in lab, var(--accent) 25%, transparent);
   border-radius: 8px;
-  color: var(--accent-2);
+  color: var(--text);
   font-weight: 500;
 }
 
 .tradeoff-block {
-  margin-bottom: 24px;
-}
-
-.tradeoff-block:last-child {
-  margin-bottom: 0;
+  margin-top: 18px;
 }
 
 .capability-heading {
   font-size: 1.05rem;
   font-weight: 600;
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   color: var(--text);
 }
 
 .capability-list {
   max-width: 72ch;
   line-height: 1.65;
-  margin: 0 0 16px;
+  margin: 8px 0 0;
   padding-left: 1.5em;
 }
 
@@ -206,6 +222,7 @@ const technologies = [
   font-size: 0.95rem;
   line-height: 1.6;
   color: var(--muted);
+  margin-top: 8px;
   padding: 16px;
   background: var(--hover-bg);
   border: 1px solid var(--border);

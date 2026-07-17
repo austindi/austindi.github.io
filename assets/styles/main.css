@@ -4,10 +4,10 @@
   --panel: rgba(255, 252, 246, 0.82);
   --surface-strong: #fffaf1;
   --text: #1f2430;
-  --muted: #5f6778;
+  --muted: #4d5568;
   --accent: #b5532f;
   --accent-strong: #8d381a;
-  --accent-2: #d67a52;
+  --accent-2: #9e4a28;
   --accent-soft: #f5ddcf;
   --line: rgba(82, 52, 31, 0.16);
   --line-strong: rgba(82, 52, 31, 0.28);
@@ -30,10 +30,10 @@
     --panel: rgba(25, 31, 44, 0.88);
     --surface-strong: #1d2432;
     --text: #f4efe7;
-    --muted: #b3b9c8;
+    --muted: #c9cfda;
     --accent: #f09a73;
     --accent-strong: #ffb18f;
-    --accent-2: #ffd0bc;
+    --accent-2: #ffc0a0;
     --accent-soft: rgba(240, 154, 115, 0.12);
     --line: rgba(255, 255, 255, 0.1);
     --line-strong: rgba(255, 255, 255, 0.2);
@@ -305,6 +305,10 @@ h3 {
   cursor: pointer;
 }
 
+.btn:visited {
+  color: var(--text);
+}
+
 .btn:hover {
   transform: translateY(-1px);
   border-color: var(--line-strong);
@@ -319,6 +323,10 @@ h3 {
 }
 
 .btn--primary:hover {
+  color: var(--btn-primary-color);
+}
+
+.btn--primary:visited {
   color: var(--btn-primary-color);
 }
 
@@ -376,6 +384,7 @@ h3 {
 
 .section__desc {
   color: var(--muted);
+  line-height: 1.72;
 }
 
 .projects {

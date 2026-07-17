@@ -7,8 +7,8 @@
           <BackButton />
         </div>
         <h1 class="h1">Scientific Background & Research Foundations</h1>
-        <p class="section__desc" style="max-width: 60ch">
-          Peer-reviewed publications, oral and poster presentations, and leadership roles from my doctoral research in computational physics.
+        <p class="section__desc" style="max-width: 62ch; margin-top: 12px">
+          Research experience that shaped how I approach software and systems engineering: computational modeling, large-scale simulation, reproducible analysis, and long-running scientific workflows.
         </p>
       </div>
     </section>
@@ -19,7 +19,7 @@
         <div class="section__head">
           <h2 class="section__title">Research Experience</h2>
           <p class="section__desc">
-            Computational physics and simulation from graduate, postdoctoral, and undergraduate work.
+            The research work most relevant to my engineering background, followed by earlier undergraduate work.
           </p>
         </div>
         <div class="research-experience">
@@ -35,16 +35,16 @@
               </div>
             </div>
             <p class="research-card__text">
-              During my graduate and postdoc research at the University of Central Florida, I studied atomic-scale surface phenomena using high-performance computing and advanced simulation methods. My work focused on modeling electronic structure, catalytic behavior, and nanoscale material interactions, including single-atom catalysts, hybrid organic–inorganic interfaces, and molecular systems on metal surfaces. This research required designing large computational workflows, analyzing complex simulation datasets, and developing reproducible tools to understand and predict material behavior. The work was supported by the National Science Foundation under Professor Talat Rahman.
+              At the University of Central Florida, I built and operated computational workflows for atomic-scale materials research using high-performance computing and simulation tooling. The work centered on modeling electronic structure, catalytic behavior, and nanoscale material interactions, then turning large simulation outputs into reproducible analysis that could support publications and experimental comparison. This work was supported by the National Science Foundation under Professor Talat Rahman.
             </p>
           </article>
           <article class="research-card card">
             <div class="research-card__label">
-              <h3 class="research-card__heading">Undergraduate Research</h3>
+              <h3 class="research-card__heading">Earlier Undergraduate Research</h3>
               <p class="research-card__period">Aug 2014 – July 2018</p>
             </div>
             <p class="research-card__text">
-              As an undergraduate researcher at the College of Charleston, I developed computational models of neural systems, building numerical solvers for the Hodgkin–Huxley equations and simulating large neural networks to study synchronization and phase stability. This work combined mathematical modeling, numerical methods, and large-scale simulation to investigate complex dynamical behavior in biological systems, supported by an NSF CAREER Award under Professor Sorinel Oprisan.
+              At the College of Charleston, I built numerical solvers for Hodgkin-Huxley equations and simulated neural networks to study synchronization and phase stability. The work combined mathematical modeling, simulation, and numerical methods, and it laid the foundation for my later work in scientific computing and automation.
             </p>
           </article>
         </div>

@@ -11,6 +11,7 @@
           <div class="cta">
             <NuxtLink to="/projects" class="btn btn--primary">View My Work</NuxtLink>
             <NuxtLink to="/about" class="btn">Read My Background</NuxtLink>
+            <NuxtLink to="/phd-overview" class="btn">Research Foundations</NuxtLink>
             <a :href="`mailto:${siteMeta.email}`" class="btn">Contact Me</a>
           </div>
         </div>
@@ -100,6 +101,7 @@
         </div>
         <div class="home-link-row">
           <NuxtLink to="/experience" class="btn">View full experience</NuxtLink>
+          <NuxtLink to="/phd-overview" class="btn">View research page</NuxtLink>
         </div>
       </div>
     </section>
@@ -125,15 +127,15 @@
     <section class="section">
       <div class="container split-layout">
         <div>
-          <div class="section__head">
-            <h2 class="section__title">Skills</h2>
-            <p class="section__eyebrow">By engineering capability</p>
-          </div>
-          <div class="skill-stack">
-            <article v-for="group in skillGroups" :key="group.title" class="card skill-block">
+        <div class="section__head">
+          <h2 class="section__title">Core Skills</h2>
+          <p class="section__eyebrow">What I use to ship and operate systems</p>
+        </div>
+          <div class="card core-skills">
+            <div v-for="group in skillGroups" :key="group.title" class="core-skills__row">
               <h3>{{ group.title }}</h3>
               <p>{{ group.items.join(", ") }}.</p>
-            </article>
+            </div>
           </div>
         </div>
         <div>
@@ -204,7 +206,7 @@ const featuredProjects = projects.slice(0, 4);
 
 .home-hero__identity {
   margin: 16px 0 0;
-  color: var(--accent);
+  color: var(--accent-strong);
   font-size: 0.95rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -319,6 +321,28 @@ const featuredProjects = projects.slice(0, 4);
 .resume-stack {
   display: grid;
   gap: 16px;
+}
+
+.core-skills {
+  padding: 22px;
+  display: grid;
+  gap: 16px;
+}
+
+.core-skills__row {
+  display: grid;
+  gap: 6px;
+}
+
+.core-skills__row h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--accent-strong);
+}
+
+.core-skills__row p {
+  margin: 0;
+  color: var(--muted);
 }
 
 .resume-card {

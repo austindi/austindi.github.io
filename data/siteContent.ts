@@ -19,9 +19,9 @@ export const siteMeta = {
 };
 
 export const hero = {
-  headline: "Engineering reliable systems for complex problems.",
+  headline: "Hi, I’m Dave Austin, Ph.D., and I build reliable software systems for complex technical problems.",
   supporting:
-    "I’m a software engineer with a Ph.D. in computational physics, building cloud platforms, data systems, AI infrastructure, and production workflows. I bring first-principles reasoning, scientific rigor, and hands-on engineering to systems that need to work beyond the demo.",
+    "I design and operate cloud platforms, data systems, AI-assisted workflows, and distributed compute pipelines that need to hold up in production, not just in a demo.",
   identity: roleLabels.join(" · "),
 };
 
@@ -34,18 +34,18 @@ export const unifiedNarrative = [
 export const homepageHighlights = [
   {
     eyebrow: "Reliable systems",
-    title: "I build production software for messy, high-variance environments.",
-    body: "The strongest theme across my work is turning unstable inputs and manual workflows into systems that can be trusted in production.",
+    title: "I turn unreliable processes into dependable systems.",
+    body: "The recurring pattern in my work is taking noisy inputs, hidden operational risk, and manual workflows and making them trustworthy.",
   },
   {
     eyebrow: "Scientific rigor",
-    title: "I bring first-principles reasoning to architecture and failure analysis.",
-    body: "My physics background is useful because it trained me to model constraints, isolate failure modes, and validate assumptions under uncertainty.",
+    title: "I use first-principles reasoning in architecture and debugging.",
+    body: "My physics background helps me model constraints, isolate failure modes, and validate assumptions under uncertainty.",
   },
   {
     eyebrow: "Production ownership",
-    title: "I care about operations, not just implementation.",
-    body: "Deployment, retries, monitoring, governance, recovery, and long-term maintainability are part of the job, not cleanup work after shipping.",
+    title: "I care about operating what I build.",
+    body: "Deployment, retries, monitoring, recovery, and maintainability are core engineering work, not cleanup after shipping.",
   },
 ];
 

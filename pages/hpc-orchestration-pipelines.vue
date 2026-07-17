@@ -6,8 +6,8 @@
           <BackButton />
         </div>
         <h1 class="h1">HPC Orchestration Pipelines</h1>
-        <p class="section__desc" style="max-width: 72ch; margin-top: 12px">
-          Distributed workflow systems for large-scale scientific computation and simulation execution. Automated job scheduling, monitoring, and data generation across HPC environments, enabling reproducible research workflows and efficient resource utilization at scale.
+        <p class="section__desc project-lead">
+          I built orchestration and recovery workflows for long-running HPC simulations so large computational experiments run with less manual supervision and more reproducible outputs.
         </p>
       </div>
     </section>
@@ -138,19 +138,39 @@ const technologies = [
 </script>
 
 <style scoped>
+.section {
+  padding: 26px 0;
+}
+
+.section.hero {
+  padding-top: 44px;
+  padding-bottom: 30px;
+}
+
 .page-header {
   margin-bottom: 20px;
+}
+
+.section__title {
+  margin: 0 0 14px;
+}
+
+.project-lead {
+  max-width: 68ch;
+  margin-top: 12px;
 }
 
 .proj-desc {
   max-width: 72ch;
   line-height: 1.65;
+  margin: 0;
 }
 
 .tech-list {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+  margin-top: 8px;
 }
 
 .badge {
@@ -160,29 +180,25 @@ const technologies = [
   background: color-mix(in lab, var(--accent) 12%, transparent);
   border: 1px solid color-mix(in lab, var(--accent) 25%, transparent);
   border-radius: 8px;
-  color: var(--accent-2);
+  color: var(--text);
   font-weight: 500;
 }
 
 .tradeoff-block {
-  margin-bottom: 24px;
-}
-
-.tradeoff-block:last-child {
-  margin-bottom: 0;
+  margin-top: 18px;
 }
 
 .capability-heading {
   font-size: 1.05rem;
   font-weight: 600;
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   color: var(--text);
 }
 
 .capability-list {
   max-width: 72ch;
   line-height: 1.65;
-  margin: 0 0 16px;
+  margin: 8px 0 0;
   padding-left: 1.5em;
 }
 
@@ -199,6 +215,7 @@ const technologies = [
   font-size: 0.95rem;
   line-height: 1.6;
   color: var(--muted);
+  margin-top: 8px;
   padding: 16px;
   background: var(--hover-bg);
   border: 1px solid var(--border);

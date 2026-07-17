@@ -159,7 +159,7 @@ function formatRuns(n: number): string {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--muted);
+  color: var(--accent-strong);
   margin: 0 0 14px;
 }
 
@@ -172,7 +172,7 @@ function formatRuns(n: number): string {
 
 .prefect-card__updated {
   font-size: 0.8rem;
-  color: var(--muted);
+  color: var(--text);
   margin: 0 0 12px;
 }
 
@@ -186,11 +186,11 @@ function formatRuns(n: number): string {
 .prefect-card__item {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   overflow: visible;
   min-width: 0;
-  text-align: center;
+  text-align: left;
 }
 
 .prefect-card__label-wrap {
@@ -198,7 +198,7 @@ function formatRuns(n: number): string {
   cursor: help;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   max-width: 100%;
   min-width: 0;
 }
@@ -208,7 +208,7 @@ function formatRuns(n: number): string {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--muted);
+  color: var(--accent-strong);
   white-space: nowrap;
 }
 
@@ -274,7 +274,7 @@ function formatRuns(n: number): string {
 
 .prefect-card__value--pct {
   font-size: 1.4rem;
-  color: var(--accent-2);
+  color: var(--accent-strong);
 }
 
 .prefect-card__error {
