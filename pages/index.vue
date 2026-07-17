@@ -427,6 +427,8 @@ onBeforeUnmount(() => {
   padding: 22px;
   position: sticky;
   top: 96px;
+  z-index: 5;
+  overflow: visible;
 }
 
 .hero__panel-body {
