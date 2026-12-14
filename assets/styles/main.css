@@ -202,6 +202,8 @@ select {
   justify-content: space-between;
   gap: 20px;
   min-width: 0;
+  /* Explicit column: the mobile toggle is display:none on desktop and would otherwise leave the panel in the narrow auto column. */
+  grid-column: 3;
 }
 
 .navlinks {
@@ -448,6 +450,13 @@ h3 {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
   gap: 36px;
+  width: min(1180px, calc(100vw - 40px));
+  margin: 0 auto;
+}
+
+/* The grid already sets the page width; sections inside a column fill that column. */
+.page-with-toc__main .container {
+  width: 100%;
 }
 
 .page-with-toc__main,
@@ -558,7 +567,8 @@ h3 {
 }
 
 @media (max-width: 820px) {
-  .container {
+  .container,
+  .page-with-toc {
     width: min(100vw - 28px, 1180px);
   }
 

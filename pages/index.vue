@@ -25,7 +25,7 @@
             </div>
 
             <ul class="home-hero__signals">
-              <li>Owns production data and workflow infrastructure at Bear Cognition.</li>
+              <li>Builds production data, ML and application platforms at PowerPay, a consumer lending fintech.</li>
               <li>Built distributed orchestration and recovery systems across national HPC environments.</li>
               <li>Uses AI inside operational systems for diagnostics, observability, and recovery support.</li>
               <li>Contributed to 8 peer-reviewed publications through computational infrastructure and analysis systems.</li>
@@ -90,9 +90,9 @@
           <p class="section__eyebrow">Current through-line</p>
         </div>
         <div class="timeline">
-          <article v-for="role in experience.slice(0, 3)" :key="`${role.org}-${role.role}`" class="timeline__item">
+          <article v-for="role in homeExperience" :key="`${role.org}-${role.role}`" class="timeline__item">
             <h3>{{ role.role }} — {{ role.org }}</h3>
-            <p class="section__desc home-role__meta">{{ role.date }} · {{ role.location }}</p>
+            <p class="section__desc home-role__meta">{{ role.date }}<template v-if="role.location"> · {{ role.location }}</template></p>
             <p class="section__desc">{{ role.summary }}</p>
             <ul class="timeline__bullets">
               <li v-for="bullet in role.bullets.slice(0, 3)" :key="bullet">{{ bullet }}</li>
@@ -172,20 +172,20 @@ import {
 definePageMeta({
   title: "Dave Austin | Engineering Reliable Systems for Complex Problems",
   description:
-    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, AI workflows, and distributed computing.",
+    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
 });
 
 useSeoMeta({
   title: "Dave Austin | Engineering Reliable Systems for Complex Problems",
   description:
-    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, AI workflows, and distributed computing.",
+    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
   ogTitle: "Dave Austin | Engineering Reliable Systems for Complex Problems",
   ogDescription:
-    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, AI workflows, and distributed computing.",
+    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
   ogUrl: "https://austindi.github.io/",
   twitterTitle: "Dave Austin | Engineering Reliable Systems for Complex Problems",
   twitterDescription:
-    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, AI workflows, and distributed computing.",
+    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
 });
 
 useHead({
@@ -193,6 +193,8 @@ useHead({
 });
 
 const featuredProjects = projects.slice(0, 4);
+// Roles marked showOnHome: false appear only on the Experience page.
+const homeExperience = experience.filter((role) => role.showOnHome !== false).slice(0, 3);
 </script>
 
 <style scoped>
