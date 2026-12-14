@@ -64,16 +64,18 @@
 <script setup lang="ts">
 import { roleLabels } from "@/data/siteContent";
 
+// The template picks each link's component with :is, which needs the component itself, not its tag name.
+const NuxtLink = resolveComponent("NuxtLink");
+
 const menuOpen = ref(false);
 const route = useRoute();
 
-const navLinks = [
+const navLinks: { label: string; to: string; external?: boolean }[] = [
   { label: "Home", to: "/" },
   { label: "About", to: "/about" },
   { label: "Experience", to: "/experience" },
   { label: "Projects", to: "/projects" },
   { label: "Research", to: "/phd-overview" },
-  { label: "Blogs", to: "/blogs" },
 ];
 
 function closeMenu() {

@@ -14,7 +14,7 @@
           <div class="experience-header">
             <div>
               <h2>{{ role.role }}</h2>
-              <p class="section__desc experience-meta">{{ role.org }} · {{ role.location }}</p>
+              <p class="section__desc experience-meta">{{ role.org }}<template v-if="role.location"> · {{ role.location }}</template></p>
             </div>
             <p class="experience-date">{{ role.date }}</p>
           </div>

@@ -6,7 +6,6 @@
           <BackButton />
         </div>
         <h1 class="h1">AI-Driven Pipeline Observability</h1>
-        <span class="project-status">In progress</span>
         <p class="section__desc project-lead">
           I built a monitoring system that converts workflow logs and warning signals into daily diagnostics so operators can see risk, missing data, and likely failure patterns without digging through raw logs.
         </p>

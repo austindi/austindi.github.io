@@ -795,15 +795,14 @@ onBeforeUnmount(() => {
 }
 
 .page-with-toc {
-  display: grid;
-  grid-template-columns: 1fr 380px;
-  gap: 48px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 40px;
   align-items: start;
 }
 
 @media (max-width: 1020px) {
   .page-with-toc {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .page-with-toc__sidebar {

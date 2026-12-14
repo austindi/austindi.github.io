@@ -6,7 +6,6 @@
           <BackButton />
         </div>
         <h1 class="h1">Agentic Repair & Pipeline Recovery</h1>
-        <span class="project-status">In progress</span>
         <p class="section__desc project-lead">
           I built an AI-assisted recovery layer that turns workflow telemetry into diagnostic context and actionable recovery guidance instead of leaving operators to interpret raw failures manually.
         </p>

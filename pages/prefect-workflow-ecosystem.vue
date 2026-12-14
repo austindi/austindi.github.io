@@ -6,7 +6,6 @@
           <BackButton />
         </div>
         <h1 class="h1">Prefect Workflow Ecosystem</h1>
-        <span class="project-status">In progress</span>
         <p class="section__desc project-lead">
           I built an internal workflow platform that standardizes pipeline creation, deployment, monitoring, and recovery so engineers inherit reliable defaults instead of rebuilding infrastructure from scratch.
         </p>
