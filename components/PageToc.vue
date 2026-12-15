@@ -68,24 +68,24 @@ onBeforeUnmount(() => {
   top: 88px;
   align-self: start;
   display: flex;
-  justify-content: center;
   width: 100%;
   max-width: 300px;
 }
 
 .toc__nav {
-  border-left: 4px solid var(--border);
-  padding: 28px 0 28px 28px;
+  border-left: 1px solid var(--border);
+  padding: 8px 0 8px 22px;
   min-width: 220px;
 }
 
 .toc__title {
-  font-size: 0.9rem;
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--muted);
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .toc__list {
@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
 }
 
 .toc__item {
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 
 .toc__item:last-child {
@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
 }
 
 .toc__link {
-  font-size: 1.05rem;
+  font-size: 0.95rem;
   line-height: 1.35;
   color: var(--muted);
   text-decoration: none;

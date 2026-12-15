@@ -1,48 +1,38 @@
 <template>
   <article class="project card">
-    <div class="project__header">
-      <div>
-        <p class="project__category">{{ project.category }}</p>
-        <h3 class="project__title">
-          <NuxtLink v-if="project.link" :to="project.link">{{ project.title }}</NuxtLink>
-          <span v-else>{{ project.title }}</span>
-        </h3>
-      </div>
-      <span v-if="project.status" class="project__status">{{ project.status }}</span>
+    <header class="project__header">
+      <p class="label">{{ project.category }}</p>
+      <span v-if="project.status" class="status" :class="{ 'status--progress': project.status !== 'In production' }">
+        {{ project.status }}
+      </span>
+    </header>
+
+    <h3 class="project__title">
+      <NuxtLink v-if="project.link" :to="project.link">{{ project.title }}</NuxtLink>
+      <span v-else>{{ project.title }}</span>
+    </h3>
+
+    <p class="project__problem">{{ project.problem }}</p>
+
+    <div class="project__result">
+      <span class="label">Result</span>
+      <p>{{ project.result }}</p>
     </div>
 
-    <div class="project__section">
-      <span class="project__label">Problem</span>
-      <p class="project__body">{{ project.problem }}</p>
-    </div>
-
-    <div class="project__section">
-      <span class="project__label">System design</span>
-      <p class="project__body">{{ project.design }}</p>
-    </div>
-
-    <div class="project__section" v-if="project.decisions?.length">
-      <span class="project__label">Key decisions</span>
-      <ul class="project__decisions">
+    <details class="project__details">
+      <summary>Design and key decisions</summary>
+      <p>{{ project.design }}</p>
+      <ul v-if="project.decisions?.length">
         <li v-for="decision in project.decisions" :key="decision">{{ decision }}</li>
       </ul>
-    </div>
+    </details>
 
-    <div class="project__section">
-      <span class="project__label">Result</span>
-      <p class="project__body">{{ project.result }}</p>
-    </div>
-
-    <div v-if="project.technologies?.length" class="project__tools">
-      <span class="project__label">Technologies</span>
-      <div class="stack">
+    <footer class="project__footer">
+      <div v-if="project.technologies?.length" class="stack">
         <span v-for="tech in project.technologies" :key="tech" class="badge">{{ tech }}</span>
       </div>
-    </div>
-
-    <div v-if="project.link" class="cta">
-      <NuxtLink :to="project.link" class="btn">View case study</NuxtLink>
-    </div>
+      <NuxtLink v-if="project.link" :to="project.link" class="arrow-link">Read case study</NuxtLink>
+    </footer>
   </article>
 </template>
 
@@ -63,26 +53,30 @@ defineProps<{
 </script>
 
 <style scoped>
-.project__header {
+.project {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.project__category {
-  margin: 0 0 6px;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-size: 0.72rem;
-  font-weight: 700;
+.project:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-lg);
+}
+
+.project__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .project__title {
   margin: 0;
-  font-size: 1.3rem;
-  line-height: 1.15;
+  font-size: 1.45rem;
+  line-height: 1.12;
 }
 
 .project__title a {
@@ -90,50 +84,88 @@ defineProps<{
   text-decoration: none;
 }
 
-.project__status {
-  flex-shrink: 0;
-  font-size: 0.65rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+.project__title a:hover {
   color: var(--accent);
-  background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
-  padding: 4px 8px;
-  border-radius: 999px;
 }
 
-.project__section,
-.project__tools {
+.project__problem {
+  margin: 0;
+  color: var(--muted);
+}
+
+.project__result {
   display: grid;
-  gap: 8px;
+  gap: 4px;
+  padding-left: 14px;
+  border-left: 2px solid var(--accent);
 }
 
-.project__label {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.project__result .label {
+  color: var(--accent);
+}
+
+.project__result p {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.project__details {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
   color: var(--muted);
 }
 
-.project__body {
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.7;
+.project__details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
 }
 
-.project__decisions {
-  margin: 0;
+.project__details summary::-webkit-details-marker {
+  display: none;
+}
+
+.project__details summary::after {
+  content: "+";
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--muted);
+}
+
+.project__details[open] summary::after {
+  content: "−";
+}
+
+.project__details p {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+}
+
+.project__details ul {
+  margin: 0 0 14px;
   padding-left: 18px;
-  color: var(--muted);
+  font-size: 0.95rem;
 }
 
-.project__decisions li + li {
-  margin-top: 8px;
+.project__details li + li {
+  margin-top: 6px;
 }
 
-.cta {
-  margin-top: 4px;
+.project__details li::marker {
+  color: var(--accent);
+}
+
+.project__footer {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  margin-top: auto;
 }
 </style>

@@ -19,11 +19,35 @@ export const siteMeta = {
 };
 
 export const hero = {
-  headline: "Hi, I’m Dave Austin, Ph.D., and I build reliable software systems for complex technical problems.",
+  headline: "I build reliable software systems for complex technical problems.",
   supporting:
     "I design and operate cloud platforms, data systems, machine-learning infrastructure, and full-stack applications that need to hold up in production, not just in a demo.",
   identity: roleLabels.join(" · "),
 };
+
+// Headline numbers on the home page. Each one comes from a case study or role below.
+export const impactStats = [
+  {
+    value: "0.85 s",
+    label: "Model scoring latency per call, down from about 2.3 s",
+    link: "/ml-model-platform",
+  },
+  {
+    value: "716k",
+    label: "Loan applications rescored with the live underwriting model",
+    link: "/underwriting-risk-model",
+  },
+  {
+    value: "~140",
+    label: "Scheduled servicing and investor reports supported",
+    link: "/loan-reporting-engine",
+  },
+  {
+    value: "8",
+    label: "Peer-reviewed publications backed by my computational work",
+    link: "/phd-overview",
+  },
+];
 
 export const unifiedNarrative = [
   "My career has centered on building computational systems for difficult problems. During my Ph.D. in computational physics, I developed automated scientific workflows, managed long-running distributed computation, and learned to test models against real constraints instead of ideal assumptions.",
@@ -82,7 +106,7 @@ export const experience = [
   {
     role: "Software Engineer",
     org: "PowerPay",
-    location: "King of Prussia, PA",
+    location: "Wayne, PA",
     date: "August 2026 – Present",
     summary:
       "Builds production data, machine-learning and application platforms for a consumer lending fintech, from loan servicing integrations to underwriting models.",
@@ -251,6 +275,7 @@ export const skillGroups = [
   },
 ];
 
+// Not shown on the site at the moment: the resume download sections on the home and About pages are hidden.
 export const resumeDownloads = [
   {
     label: "Software and Data Systems",

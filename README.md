@@ -16,5 +16,6 @@ npm run generate   # static build in .output/public
 
 - `data/siteContent.ts`: profile, experience, education, skills, resume links and project summaries.
 - `pages/`: one page per route, including a detail page for each project.
-- `public/`: resume PDFs, images, and the JSON data (publications, presentations, Prefect stats) that pages load at runtime.
+- `data/publications.json`, `data/presentations.json`: the research page's publications and presentations, bundled into the page at build time.
+- `public/`: resume PDFs, images, and the Prefect stats JSON.
 - `scripts/`: helper scripts for refreshing Prefect stats and generating targeted resumes (see `scripts/README.md`).
