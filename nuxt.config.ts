@@ -11,6 +11,19 @@ export default defineNuxtConfig({
       titleTemplate: "%s",
       link: [
         { rel: "icon", type: "image/png", href: "/favicon.png" },
+        { rel: "preconnect", href: "https://fonts.googleapis.com" },
+        { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" },
+        {
+          rel: "stylesheet",
+          href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap",
+        },
+      ],
+      script: [
+        {
+          // Applies a saved light/dark choice before first paint. Without one, the page follows the system setting.
+          innerHTML:
+            'try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}',
+        },
       ],
       meta: [
         { name: "viewport", content: "width=device-width, initial-scale=1" },

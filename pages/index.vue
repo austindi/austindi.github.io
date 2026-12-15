@@ -3,67 +3,37 @@
     <section class="hero home-hero">
       <div class="container home-hero__layout">
         <div class="home-hero__copy">
-          <p class="kicker">Software Engineer · Distributed Systems · AI Infrastructure</p>
-          <h1 class="h1">{{ hero.headline }}</h1>
-          <p class="home-hero__identity">{{ hero.identity }}</p>
-          <p class="home-hero__summary">{{ hero.supporting }}</p>
+          <p class="home-hero__status">
+            <span class="status">Software Engineer at PowerPay</span>
+            <span class="label">{{ siteMeta.location }}</span>
+          </p>
+          <h1 class="home-hero__title">{{ hero.headline }}</h1>
+          <p class="home-hero__summary">
+            I’m Dave Austin, a software engineer with a Ph.D. in computational physics. {{ hero.supporting }}
+          </p>
 
           <div class="cta">
-            <NuxtLink to="/projects" class="btn btn--primary">View My Work</NuxtLink>
-            <NuxtLink to="/about" class="btn">Read My Background</NuxtLink>
-            <NuxtLink to="/phd-overview" class="btn">Research Foundations</NuxtLink>
-            <a :href="`mailto:${siteMeta.email}`" class="btn">Contact Me</a>
+            <NuxtLink to="/projects" class="btn btn--primary">See my work</NuxtLink>
+            <a :href="`mailto:${siteMeta.email}`" class="btn">Get in touch</a>
+            <NuxtLink to="/about" class="arrow-link home-hero__more">About me</NuxtLink>
           </div>
         </div>
 
-        <aside class="home-hero__panel card">
-          <div class="home-hero__portrait" aria-label="Dave Austin portrait" />
-          <div class="home-hero__panel-body">
-            <div>
-              <p class="section__eyebrow">Positioning</p>
-              <h2>Systems-oriented software engineer with scientific rigor and production ownership.</h2>
-            </div>
-
-            <ul class="home-hero__signals">
-              <li>Builds production data, ML and application platforms at PowerPay, a consumer lending fintech.</li>
-              <li>Built distributed orchestration and recovery systems across national HPC environments.</li>
-              <li>Uses AI inside operational systems for diagnostics, observability, and recovery support.</li>
-              <li>Contributed to 8 peer-reviewed publications through computational infrastructure and analysis systems.</li>
-            </ul>
-          </div>
-        </aside>
+        <figure class="home-hero__figure">
+          <div class="home-hero__portrait" role="img" aria-label="Portrait of Dave Austin" />
+          <figcaption class="label">
+            <span>Dave Austin, Ph.D.</span>
+            <span>{{ roleLabels[1] }} · {{ roleLabels[2] }}</span>
+          </figcaption>
+        </figure>
       </div>
-    </section>
 
-    <section class="section section--tight">
       <div class="container">
-        <div class="home-highlight-grid">
-          <article v-for="item in homepageHighlights" :key="item.title" class="card home-highlight">
-            <p class="section__eyebrow">{{ item.eyebrow }}</p>
-            <h2>{{ item.title }}</h2>
-            <p>{{ item.body }}</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="container split-layout">
-        <div>
-          <div class="section__head">
-            <h2 class="section__title">About</h2>
-            <p class="section__eyebrow">Unified narrative</p>
-          </div>
-          <div class="prose-block">
-            <p v-for="paragraph in unifiedNarrative" :key="paragraph">{{ paragraph }}</p>
-          </div>
-        </div>
-        <div class="card process-card">
-          <p class="section__eyebrow">How I Work</p>
-          <h3>I treat engineering problems as systems to be modeled, tested, and refined.</h3>
-          <ol class="process-list">
-            <li v-for="step in howIWork" :key="step">{{ step }}</li>
-          </ol>
+        <div class="stats">
+          <NuxtLink v-for="stat in impactStats" :key="stat.label" :to="stat.link" class="stats__item">
+            <span class="stats__value">{{ stat.value }}</span>
+            <span class="stats__label">{{ stat.label }}</span>
+          </NuxtLink>
         </div>
       </div>
     </section>
@@ -71,11 +41,39 @@
     <section class="section">
       <div class="container">
         <div class="section__head">
-          <h2 class="section__title">What I Bring</h2>
-          <p class="section__eyebrow">Working style</p>
+          <h2 class="section__title">Selected work</h2>
+          <NuxtLink to="/projects" class="arrow-link">All {{ projects.length }} case studies</NuxtLink>
         </div>
-        <div class="bring-grid">
-          <article v-for="item in whatIBring" :key="item.title" class="card bring-card">
+        <ol class="work-list">
+          <li v-for="(project, i) in featuredProjects" :key="project.title">
+            <NuxtLink :to="project.link" class="work-row">
+              <span class="work-row__index">{{ String(i + 1).padStart(2, "0") }}</span>
+              <span class="work-row__main">
+                <span class="work-row__title">{{ project.title }}</span>
+                <span class="work-row__result">{{ project.result }}</span>
+              </span>
+              <span class="work-row__meta">
+                <span v-if="project.status" class="status" :class="{ 'status--progress': project.status !== 'In production' }">
+                  {{ project.status }}
+                </span>
+                <span class="label">{{ project.category.split(" · ").slice(0, 2).join(" · ") }}</span>
+              </span>
+              <span class="work-row__arrow" aria-hidden="true">→</span>
+            </NuxtLink>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section__head">
+          <h2 class="section__title">How I approach engineering</h2>
+          <p class="section__eyebrow">Three things I hold to</p>
+        </div>
+        <div class="principles">
+          <article v-for="(item, i) in homepageHighlights" :key="item.title" class="principle">
+            <p class="label">{{ String(i + 1).padStart(2, "0") }} / {{ item.eyebrow }}</p>
             <h3>{{ item.title }}</h3>
             <p>{{ item.body }}</p>
           </article>
@@ -86,40 +84,21 @@
     <section class="section">
       <div class="container">
         <div class="section__head">
-          <h2 class="section__title">Experience Snapshot</h2>
-          <p class="section__eyebrow">Current through-line</p>
+          <h2 class="section__title">Experience</h2>
+          <NuxtLink to="/experience" class="arrow-link">Full history</NuxtLink>
         </div>
-        <div class="timeline">
-          <article v-for="role in homeExperience" :key="`${role.org}-${role.role}`" class="timeline__item">
-            <h3>{{ role.role }} — {{ role.org }}</h3>
-            <p class="section__desc home-role__meta">{{ role.date }}<template v-if="role.location"> · {{ role.location }}</template></p>
-            <p class="section__desc">{{ role.summary }}</p>
-            <ul class="timeline__bullets">
-              <li v-for="bullet in role.bullets.slice(0, 3)" :key="bullet">{{ bullet }}</li>
-            </ul>
+        <div class="roles">
+          <article v-for="(role, i) in homeExperience" :key="`${role.org}-${role.role}`" class="role">
+            <p class="role__date label">
+              {{ role.date }}
+              <span v-if="i === 0" class="status">Now</span>
+            </p>
+            <div>
+              <h3>{{ role.org }}</h3>
+              <p class="role__title">{{ role.role }}</p>
+            </div>
+            <p class="role__summary">{{ role.summary }}</p>
           </article>
-        </div>
-        <div class="home-link-row">
-          <NuxtLink to="/experience" class="btn">View full experience</NuxtLink>
-          <NuxtLink to="/phd-overview" class="btn">View research page</NuxtLink>
-        </div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="container">
-        <div class="section__head">
-          <h2 class="section__title">Selected Projects</h2>
-          <p class="section__eyebrow">Evidence of engineering judgment</p>
-        </div>
-        <p class="section__desc section__lead">
-          These projects show how I think about architecture, failure recovery, observability, reproducibility, and operating constraints.
-        </p>
-        <div class="projects">
-          <ProjectCard v-for="project in featuredProjects" :key="project.title" :project="project" />
-        </div>
-        <div class="home-link-row">
-          <NuxtLink to="/projects" class="btn btn--primary">See all case studies</NuxtLink>
         </div>
       </div>
     </section>
@@ -127,28 +106,27 @@
     <section class="section">
       <div class="container split-layout">
         <div>
-        <div class="section__head">
-          <h2 class="section__title">Core Skills</h2>
-          <p class="section__eyebrow">What I use to ship and operate systems</p>
-        </div>
-          <div class="card core-skills">
-            <div v-for="group in skillGroups" :key="group.title" class="core-skills__row">
-              <h3>{{ group.title }}</h3>
-              <p>{{ group.items.join(", ") }}.</p>
-            </div>
+          <div class="section__head">
+            <h2 class="section__title">How I work</h2>
+            <p class="section__eyebrow">Process</p>
           </div>
+          <ol class="process-list">
+            <li v-for="step in howIWork" :key="step">{{ step }}</li>
+          </ol>
         </div>
         <div>
           <div class="section__head">
-            <h2 class="section__title">Resume Downloads</h2>
-            <p class="section__eyebrow">Role-targeted versions</p>
+            <h2 class="section__title">Toolkit</h2>
+            <p class="section__eyebrow">What I ship with</p>
           </div>
-          <div class="resume-stack">
-            <a v-for="resume in resumeDownloads" :key="resume.label" :href="resume.path" class="card resume-card" download>
-              <h3>{{ resume.label }}</h3>
-              <p>{{ resume.note }}</p>
-            </a>
-          </div>
+          <dl class="toolkit">
+            <div v-for="group in skillGroups" :key="group.title" class="toolkit__row">
+              <dt class="label">{{ group.title }}</dt>
+              <dd class="stack">
+                <span v-for="item in group.items" :key="item" class="badge">{{ item }}</span>
+              </dd>
+            </div>
+          </dl>
         </div>
       </div>
     </section>
@@ -161,11 +139,10 @@ import {
   hero,
   homepageHighlights,
   howIWork,
+  impactStats,
   projects,
-  resumeDownloads,
+  roleLabels,
   siteMeta,
-  unifiedNarrative,
-  whatIBring,
   skillGroups,
 } from "@/data/siteContent";
 
@@ -175,193 +152,352 @@ definePageMeta({
     "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
 });
 
-useSeoMeta({
-  title: "Dave Austin | Engineering Reliable Systems for Complex Problems",
-  description:
-    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
-  ogTitle: "Dave Austin | Engineering Reliable Systems for Complex Problems",
-  ogDescription:
-    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
-  ogUrl: "https://austindi.github.io/",
-  twitterTitle: "Dave Austin | Engineering Reliable Systems for Complex Problems",
-  twitterDescription:
-    "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
-});
-
-useHead({
-  link: [{ rel: "canonical", href: "https://austindi.github.io/" }],
-});
-
 const featuredProjects = projects.slice(0, 4);
 // Roles marked showOnHome: false appear only on the Experience page.
 const homeExperience = experience.filter((role) => role.showOnHome !== false).slice(0, 3);
 </script>
 
 <style scoped>
-.home-hero__layout,
-.split-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.9fr);
-  gap: 28px;
-  align-items: start;
+.home-hero {
+  padding-top: 72px;
 }
 
-.home-hero__identity {
-  margin: 16px 0 0;
-  color: var(--accent-strong);
-  font-size: 0.95rem;
+.home-hero__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  gap: 56px;
+  align-items: end;
+}
+
+.home-hero__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 0 0 22px;
+}
+
+.home-hero__title {
+  margin: 0;
+  max-width: 14ch;
+  font-size: clamp(2.7rem, 7.2vw, 5.4rem);
   font-weight: 700;
-  letter-spacing: 0.04em;
+  line-height: 0.96;
+  letter-spacing: -0.045em;
 }
 
 .home-hero__summary {
-  max-width: 62ch;
-  margin: 20px 0 28px;
+  max-width: 58ch;
+  margin: 26px 0 30px;
   color: var(--muted);
-  font-size: 1.08rem;
-  line-height: 1.75;
+  font-size: 1.12rem;
+  line-height: 1.65;
 }
 
-.home-hero__panel {
-  padding: 18px;
+.home-hero__more {
+  margin-left: 10px;
+}
+
+.home-hero__figure {
+  margin: 0;
 }
 
 .home-hero__portrait {
-  aspect-ratio: 1;
-  border-radius: 18px;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(0, 0, 0, 0.08)),
     url("/images/Dave-Austin.png") center top / cover no-repeat,
     var(--hero-photo-bg);
-  border: 1px solid var(--border);
 }
 
-.home-hero__panel-body {
-  display: grid;
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.home-hero__panel-body h2 {
-  margin: 4px 0 0;
-  font-size: 1.45rem;
-  line-height: 1.18;
-}
-
-.home-hero__signals {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--muted);
-}
-
-.home-hero__signals li + li {
+.home-hero__figure figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
   margin-top: 10px;
 }
 
-.home-highlight-grid,
-.bring-grid {
+.stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 56px;
+  border-top: 1px solid var(--text);
+  border-bottom: 1px solid var(--line);
+}
+
+.stats__item {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 22px 20px 24px 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.stats__item + .stats__item {
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+}
+
+.stats__value {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 3.6vw, 2.8rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.15s ease;
+}
+
+.stats__item:hover .stats__value {
+  color: var(--accent);
+}
+
+.stats__label {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.work-list {
+  list-style: none;
+  margin: -24px 0 0;
+  padding: 0;
+}
+
+.work-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto 28px;
   gap: 20px;
+  align-items: center;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+  transition: padding 0.2s ease, background-color 0.2s ease;
 }
 
-.home-highlight,
-.bring-card,
-.process-card,
-.skill-block,
-.resume-card {
-  padding: 22px;
+.work-row:hover {
+  color: var(--text);
+  padding-left: 12px;
+  background: linear-gradient(90deg, var(--hover-bg), transparent 70%);
 }
 
-.home-highlight h2,
-.bring-card h3,
-.process-card h3,
-.skill-block h3,
-.resume-card h3 {
-  margin: 8px 0 12px;
+.work-row__index {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--accent);
 }
 
-.home-highlight p:last-child,
-.bring-card p,
-.skill-block p,
-.resume-card p {
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.7;
-}
-
-.prose-block {
-  display: grid;
-  gap: 16px;
-  color: var(--muted);
-  line-height: 1.8;
-}
-
-.prose-block p {
-  margin: 0;
-}
-
-.process-list {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--muted);
-}
-
-.process-list li + li {
-  margin-top: 10px;
-}
-
-.home-role__meta {
-  font-size: 0.94rem;
-}
-
-.home-link-row {
-  margin-top: 20px;
-}
-
-.skill-stack,
-.resume-stack {
-  display: grid;
-  gap: 16px;
-}
-
-.core-skills {
-  padding: 22px;
-  display: grid;
-  gap: 16px;
-}
-
-.core-skills__row {
+.work-row__main {
   display: grid;
   gap: 6px;
 }
 
-.core-skills__row h3 {
-  margin: 0;
-  font-size: 0.95rem;
-  color: var(--accent-strong);
+.work-row__title {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2.4vw, 1.7rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
 }
 
-.core-skills__row p {
+.work-row__result {
+  max-width: 70ch;
+  color: var(--muted);
+  font-size: 0.96rem;
+  line-height: 1.5;
+}
+
+.work-row__meta {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  text-align: right;
+}
+
+.work-row__arrow {
+  font-size: 1.2rem;
+  color: var(--muted);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.work-row:hover .work-row__arrow {
+  color: var(--accent);
+  transform: translateX(4px);
+}
+
+.principles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+}
+
+.principle h3 {
+  margin: 14px 0 10px;
+  font-size: 1.35rem;
+  line-height: 1.15;
+}
+
+.principle p:last-child {
   margin: 0;
   color: var(--muted);
 }
 
-.resume-card {
-  text-decoration: none;
+.roles {
+  margin-top: -24px;
 }
 
-@media (max-width: 1080px) {
-  .home-hero__layout,
+.role {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 24px;
+  align-items: baseline;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.role__date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.role h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.role__title {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.role__summary {
+  margin: 0;
+  color: var(--muted);
+}
+
+.split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 48px;
+  align-items: start;
+}
+
+.process-list {
+  list-style: none;
+  counter-reset: step;
+  margin: 0;
+  padding: 0;
+}
+
+.process-list li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.process-list li:first-child {
+  padding-top: 0;
+}
+
+.process-list li::before {
+  content: counter(step, decimal-leading-zero);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.6rem;
+  color: var(--accent);
+}
+
+.toolkit {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+}
+
+.toolkit__row {
+  display: grid;
+  gap: 8px;
+}
+
+.toolkit dd {
+  margin: 0;
+}
+
+@media (max-width: 960px) {
+  .home-hero__layout {
+    grid-template-columns: 1fr;
+    gap: 36px;
+    align-items: start;
+  }
+
+  .home-hero__figure {
+    max-width: 300px;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stats__item:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .stats__item:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .principles,
   .split-layout {
     grid-template-columns: 1fr;
   }
+
+  .role {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
 }
 
-@media (max-width: 820px) {
-  .home-highlight-grid,
-  .bring-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 720px) {
+  .work-row {
+    grid-template-columns: 30px minmax(0, 1fr) 20px;
+    gap: 12px;
+    align-items: start;
+  }
+
+  .work-row__meta {
+    grid-column: 2;
+    grid-row: 2;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .work-row__arrow {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .home-hero__more {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .stats__item,
+  .stats__item + .stats__item {
+    padding: 18px 12px 18px 0;
+  }
+
+  .stats__item:nth-child(even) {
+    padding-left: 12px;
   }
 }
 </style>

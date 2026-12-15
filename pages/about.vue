@@ -1,31 +1,54 @@
 <template>
   <main class="section">
     <div class="container">
+      <div class="page-shell">
+        <p class="kicker">About</p>
+        <h1 class="h1">A software engineer shaped by scientific computing, production data systems, and first-principles debugging.</h1>
+      </div>
+
       <div class="about-grid">
-        <div>
-          <p class="kicker">About</p>
-          <h1 class="h1">A software engineer shaped by scientific computing, production data systems, and first-principles debugging.</h1>
-          <div class="about-prose">
-            <p v-for="paragraph in unifiedNarrative" :key="paragraph">{{ paragraph }}</p>
-          </div>
+        <div class="about-prose">
+          <p v-for="paragraph in unifiedNarrative" :key="paragraph">{{ paragraph }}</p>
         </div>
 
-        <aside class="card about-panel">
-          <p class="section__eyebrow">What I Bring</p>
-          <div class="about-panel__list">
-            <article v-for="item in whatIBring" :key="item.title">
-              <h2>{{ item.title }}</h2>
-              <p>{{ item.body }}</p>
-            </article>
-          </div>
+        <aside class="about-facts">
+          <div class="about-portrait" role="img" aria-label="Portrait of Dave Austin" />
+          <dl>
+            <div>
+              <dt class="label">Now</dt>
+              <dd>{{ experience[0].role }}, {{ experience[0].org }}</dd>
+            </div>
+            <div>
+              <dt class="label">Based in</dt>
+              <dd>{{ siteMeta.location }}</dd>
+            </div>
+            <div v-for="item in education" :key="item.degree">
+              <dt class="label">{{ item.date }}</dt>
+              <dd>{{ item.degree }}, {{ item.institution }}</dd>
+            </div>
+          </dl>
         </aside>
       </div>
+
+      <section class="section section--tight">
+        <div class="section__head">
+          <h2 class="section__title">What I bring</h2>
+          <p class="section__eyebrow">Working style</p>
+        </div>
+        <div class="bring-grid">
+          <article v-for="(item, i) in whatIBring" :key="item.title" class="bring">
+            <p class="label">{{ String(i + 1).padStart(2, "0") }}</p>
+            <h3>{{ item.title }}</h3>
+            <p>{{ item.body }}</p>
+          </article>
+        </div>
+      </section>
 
       <section class="section section--tight">
         <div class="split-layout">
           <div>
             <div class="section__head">
-              <h2 class="section__title">How I Work</h2>
+              <h2 class="section__title">How I work</h2>
               <p class="section__eyebrow">Engineering process</p>
             </div>
             <ol class="about-process">
@@ -40,26 +63,16 @@
             </div>
             <div class="timeline">
               <article v-for="item in education" :key="item.degree" class="timeline__item">
-                <h3>{{ item.degree }} — {{ item.institution }}</h3>
-                <p v-if="item.field" class="section__desc">{{ item.field }}</p>
-                <p class="section__desc">{{ item.date }}</p>
-                <p v-if="item.note" class="section__desc">{{ item.note }}</p>
+                <p class="label">{{ item.date }}</p>
+                <h3>{{ item.degree }}</h3>
+                <p class="section__desc">
+                  {{ item.institution }}<template v-if="item.field"> · {{ item.field }}</template>
+                </p>
+                <p v-if="item.note" class="section__desc education-note">{{ item.note }}</p>
               </article>
             </div>
+            <NuxtLink to="/phd-overview" class="arrow-link education-link">Research and publications</NuxtLink>
           </div>
-        </div>
-      </section>
-
-      <section class="section section--tight">
-        <div class="section__head">
-          <h2 class="section__title">Resume Downloads</h2>
-          <p class="section__eyebrow">Targeted by role</p>
-        </div>
-        <div class="resume-grid">
-          <a v-for="resume in resumeDownloads" :key="resume.label" :href="resume.path" class="card resume-card" download>
-            <h3>{{ resume.label }}</h3>
-            <p>{{ resume.note }}</p>
-          </a>
         </div>
       </section>
     </div>
@@ -67,96 +80,150 @@
 </template>
 
 <script setup lang="ts">
-import { education, howIWork, resumeDownloads, unifiedNarrative, whatIBring } from "@/data/siteContent";
+import { education, experience, howIWork, siteMeta, unifiedNarrative, whatIBring } from "@/data/siteContent";
 
 definePageMeta({
   title: "About — Dave Austin",
   description:
     "Background, working style, and engineering philosophy of Dave Austin, a software engineer with a Ph.D. in computational physics.",
 });
-
-useSeoMeta({
-  title: "About — Dave Austin",
-  description:
-    "Background, working style, and engineering philosophy of Dave Austin, a software engineer with a Ph.D. in computational physics.",
-  ogTitle: "About — Dave Austin",
-  ogDescription:
-    "Background, working style, and engineering philosophy of Dave Austin, a software engineer with a Ph.D. in computational physics.",
-  ogUrl: "https://austindi.github.io/about",
-});
-
-useHead({
-  link: [{ rel: "canonical", href: "https://austindi.github.io/about" }],
-});
 </script>
 
 <style scoped>
-.about-grid,
-.split-layout {
+.about-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 56px;
   align-items: start;
 }
 
 .about-prose {
   display: grid;
-  gap: 16px;
-  margin-top: 20px;
-  color: var(--muted);
-  line-height: 1.8;
+  gap: 18px;
+  max-width: 68ch;
+  font-size: 1.06rem;
+  line-height: 1.75;
 }
 
 .about-prose p {
   margin: 0;
+  color: var(--muted);
 }
 
-.about-panel {
-  padding: 22px;
+.about-prose p:first-child {
+  color: var(--text);
+  font-size: 1.2rem;
+  line-height: 1.6;
 }
 
-.about-panel__list {
+.about-portrait {
+  aspect-ratio: 4 / 5;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background:
+    url("/images/Dave-Austin.png") center top / cover no-repeat,
+    var(--hero-photo-bg);
+}
+
+.about-facts dl {
+  margin: 16px 0 0;
+}
+
+.about-facts dl > div {
   display: grid;
-  gap: 18px;
+  gap: 2px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
 }
 
-.about-panel__list h2,
-.resume-card h3 {
-  margin: 8px 0 10px;
+.about-facts dd {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
-.about-panel__list p,
-.resume-card p {
+.section--tight {
+  padding-bottom: 0;
+}
+
+.bring-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.bring h3 {
+  margin: 12px 0 8px;
+  font-size: 1.2rem;
+  line-height: 1.15;
+}
+
+.bring p:last-child {
   margin: 0;
   color: var(--muted);
-  line-height: 1.7;
+  font-size: 0.96rem;
+}
+
+.split-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 48px;
+  align-items: start;
 }
 
 .about-process {
+  list-style: none;
+  counter-reset: step;
   margin: 0;
-  padding-left: 18px;
-  color: var(--muted);
+  padding: 0;
 }
 
-.about-process li + li {
-  margin-top: 10px;
-}
-
-.resume-grid {
+.about-process li {
+  counter-increment: step;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: 36px minmax(0, 1fr);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
 }
 
-.resume-card {
-  padding: 22px;
-  text-decoration: none;
+.about-process li:first-child {
+  padding-top: 0;
+}
+
+.about-process li::before {
+  content: counter(step, decimal-leading-zero);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.6rem;
+  color: var(--accent);
+}
+
+.education-note {
+  font-size: 0.92rem;
+}
+
+.education-link {
+  margin-top: 18px;
 }
 
 @media (max-width: 980px) {
   .about-grid,
-  .split-layout,
-  .resume-grid {
+  .split-layout {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+
+  .about-facts {
+    max-width: 320px;
+  }
+
+  .bring-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .bring-grid {
     grid-template-columns: 1fr;
   }
 }

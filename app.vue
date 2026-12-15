@@ -7,8 +7,28 @@
 <script setup lang="ts">
 import { siteMeta, siteUrl } from "@/data/siteContent";
 
+const route = useRoute();
+const defaultTitle = "Dave Austin | Software Engineer for Reliable Systems";
+
+// Every page declares its title and description with definePageMeta. This turns them into the tab title,
+// search description, share-card text and canonical URL, so pages do not repeat that block themselves.
+const pageTitle = computed(() => (route.meta.title as string | undefined) ?? defaultTitle);
+const pageDescription = computed(() => (route.meta.description as string | undefined) ?? siteMeta.description);
+const pageUrl = computed(() => `${siteUrl}${route.path === "/" ? "/" : route.path.replace(/\/$/, "")}`);
+
+useSeoMeta({
+  title: pageTitle,
+  description: pageDescription,
+  ogTitle: pageTitle,
+  ogDescription: pageDescription,
+  ogUrl: pageUrl,
+  twitterTitle: pageTitle,
+  twitterDescription: pageDescription,
+});
+
 useHead({
   htmlAttrs: { lang: "en" },
+  link: [{ rel: "canonical", href: pageUrl }],
   script: [
     {
       id: "person-structured-data",

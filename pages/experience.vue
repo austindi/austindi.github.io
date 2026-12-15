@@ -9,19 +9,21 @@
         </p>
       </div>
 
-      <div class="timeline">
-        <article v-for="role in experience" :key="`${role.org}-${role.role}`" class="timeline__item">
-          <div class="experience-header">
-            <div>
-              <h2>{{ role.role }}</h2>
-              <p class="section__desc experience-meta">{{ role.org }}<template v-if="role.location"> · {{ role.location }}</template></p>
-            </div>
-            <p class="experience-date">{{ role.date }}</p>
+      <div class="history">
+        <article v-for="(role, i) in experience" :key="`${role.org}-${role.role}`" class="history__item">
+          <div class="history__when">
+            <p class="label">{{ role.date }}</p>
+            <p v-if="role.location" class="history__location">{{ role.location }}</p>
+            <span v-if="i === 0" class="status">Current role</span>
           </div>
-          <p class="section__desc experience-summary">{{ role.summary }}</p>
-          <ul class="timeline__bullets">
-            <li v-for="bullet in role.bullets" :key="bullet">{{ bullet }}</li>
-          </ul>
+          <div class="history__body">
+            <h2>{{ role.org }}</h2>
+            <p class="history__role">{{ role.role }}</p>
+            <p class="history__summary">{{ role.summary }}</p>
+            <ul class="timeline__bullets">
+              <li v-for="bullet in role.bullets" :key="bullet">{{ bullet }}</li>
+            </ul>
+          </div>
         </article>
       </div>
     </div>
@@ -36,68 +38,78 @@ definePageMeta({
   description:
     "Professional experience of Dave Austin across software engineering, data platforms, workflow orchestration, and scientific computing.",
 });
-
-useSeoMeta({
-  title: "Experience — Dave Austin",
-  description:
-    "Professional experience of Dave Austin across software engineering, data platforms, workflow orchestration, and scientific computing.",
-  ogTitle: "Experience — Dave Austin",
-  ogDescription:
-    "Professional experience of Dave Austin across software engineering, data platforms, workflow orchestration, and scientific computing.",
-  ogUrl: "https://austindi.github.io/experience",
-});
-
-useHead({
-  link: [{ rel: "canonical", href: "https://austindi.github.io/experience" }],
-});
 </script>
 
 <style scoped>
-.page-shell {
-  max-width: 76ch;
-  margin-bottom: 28px;
+.history {
+  border-top: 1px solid var(--text);
 }
 
-.page-shell__lead {
-  margin-top: 18px;
-  font-size: 1.04rem;
-  line-height: 1.8;
+.history__item {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 40px;
+  padding: 32px 0;
+  border-bottom: 1px solid var(--line);
 }
 
-.experience-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: start;
+.history__when {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  justify-items: start;
+  position: sticky;
+  top: 88px;
+  align-self: start;
 }
 
-.experience-header h2 {
-  margin: 0;
-  font-size: 1.4rem;
-}
-
-.experience-meta,
-.experience-date,
-.experience-summary {
+.history__when p {
   margin: 0;
 }
 
-.experience-date {
+.history__location {
   color: var(--muted);
-  white-space: nowrap;
+  font-size: 0.92rem;
 }
 
-.experience-summary {
-  line-height: 1.75;
+.history__when .status {
+  margin-top: 6px;
 }
 
-@media (max-width: 720px) {
-  .experience-header {
-    flex-direction: column;
+.history__body {
+  max-width: 76ch;
+}
+
+.history__body h2 {
+  margin: 0;
+  font-size: 1.7rem;
+  line-height: 1.1;
+}
+
+.history__role {
+  margin: 6px 0 0;
+  font-weight: 500;
+}
+
+.history__summary {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 1.04rem;
+}
+
+.history__body .timeline__bullets {
+  margin-top: 16px;
+}
+
+@media (max-width: 820px) {
+  .history__item {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 26px 0;
   }
 
-  .experience-date {
-    white-space: normal;
+  .history__when {
+    position: static;
   }
 }
 </style>

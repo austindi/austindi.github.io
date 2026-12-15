@@ -1,9 +1,9 @@
 <template>
-  <div>
+  <div class="case-study">
     <section class="section hero">
       <div class="container">
         <div class="page-header">
-          <BackButton />
+          <BackButton to="/projects" label="All projects" />
         </div>
         <h1 class="h1">HPC Orchestration Pipelines</h1>
         <p class="section__desc project-lead">
@@ -69,9 +69,7 @@
     <section class="section">
       <div class="container">
         <h2 class="section__title">Architecture Concept</h2>
-        <div class="arch-flow">
-          Simulation Configurations → SLURM Job Submission → Runtime Monitoring & Validation → Automated Restart Logic → Data Extraction & Transfer → Structured Research Datasets
-        </div>
+        <ArchFlow>Simulation Configurations → SLURM Job Submission → Runtime Monitoring & Validation → Automated Restart Logic → Data Extraction & Transfer → Structured Research Datasets</ArchFlow>
       </div>
     </section>
 
@@ -115,6 +113,7 @@
         </div>
       </div>
     </section>
+    <CaseStudyNav />
   </div>
 </template>
 
@@ -136,89 +135,3 @@ const technologies = [
   "HPC Clusters (Stampede, Perlmutter, Anvil)",
 ];
 </script>
-
-<style scoped>
-.section {
-  padding: 26px 0;
-}
-
-.section.hero {
-  padding-top: 44px;
-  padding-bottom: 30px;
-}
-
-.page-header {
-  margin-bottom: 20px;
-}
-
-.section__title {
-  margin: 0 0 14px;
-}
-
-.project-lead {
-  max-width: 68ch;
-  margin-top: 12px;
-}
-
-.proj-desc {
-  max-width: 72ch;
-  line-height: 1.65;
-  margin: 0;
-}
-
-.tech-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 8px;
-}
-
-.badge {
-  display: inline-block;
-  font-size: 0.85rem;
-  padding: 6px 12px;
-  background: color-mix(in lab, var(--accent) 12%, transparent);
-  border: 1px solid color-mix(in lab, var(--accent) 25%, transparent);
-  border-radius: 8px;
-  color: var(--text);
-  font-weight: 500;
-}
-
-.tradeoff-block {
-  margin-top: 18px;
-}
-
-.capability-heading {
-  font-size: 1.05rem;
-  font-weight: 600;
-  margin: 0 0 10px;
-  color: var(--text);
-}
-
-.capability-list {
-  max-width: 72ch;
-  line-height: 1.65;
-  margin: 8px 0 0;
-  padding-left: 1.5em;
-}
-
-.capability-list li {
-  margin-bottom: 8px;
-}
-
-.capability-list li:last-child {
-  margin-bottom: 0;
-}
-
-.arch-flow {
-  max-width: 72ch;
-  font-size: 0.95rem;
-  line-height: 1.6;
-  color: var(--muted);
-  margin-top: 8px;
-  padding: 16px;
-  background: var(--hover-bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-</style>

@@ -1,12 +1,9 @@
 <template>
-  <nav class="site-nav">
+  <nav class="site-nav" aria-label="Primary">
     <div class="container site-nav__shell">
       <NuxtLink to="/" class="brand" @click="closeMenu">
         <span class="brand__dot" aria-hidden="true" />
-        <span>
-          <span class="brand__eyebrow">{{ roleLabels.join(" · ") }}</span>
-          <span class="brand__name">Dave Austin</span>
-        </span>
+        <span class="brand__name">Dave Austin</span>
       </NuxtLink>
 
       <button
@@ -28,33 +25,43 @@
         :class="{ 'site-nav__panel--open': menuOpen }"
       >
         <div class="navlinks">
-          <component
-            :is="link.external ? 'a' : NuxtLink"
+          <NuxtLink
             v-for="link in navLinks"
             :key="link.label"
-            :to="link.external ? undefined : link.to"
-            :href="link.external ? link.to : undefined"
-            :target="link.external ? '_blank' : undefined"
-            :rel="link.external ? 'noopener noreferrer' : undefined"
+            :to="link.to"
             class="navlinks__item"
-            active-class="active"
+            :class="{ active: isActive(link.to) }"
             @click="closeMenu"
           >
             {{ link.label }}
-          </component>
+          </NuxtLink>
         </div>
 
         <div class="site-nav__actions">
-          <a href="mailto:austindi1133@gmail.com" class="btn btn--nav" @click="closeMenu">Email</a>
+          <button
+            type="button"
+            class="theme-toggle"
+            :aria-label="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+            @click="toggleTheme"
+          >
+            <svg v-if="theme === 'dark'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
+            </svg>
+          </button>
           <a
-            href="https://www.linkedin.com/in/dave-austin-ph-d-616865a9"
+            :href="siteMeta.linkedin"
             target="_blank"
             rel="noopener noreferrer"
-            class="btn btn--primary btn--nav"
+            class="btn btn--nav"
             @click="closeMenu"
           >
             LinkedIn
           </a>
+          <a :href="`mailto:${siteMeta.email}`" class="btn btn--primary btn--nav" @click="closeMenu">Get in touch</a>
         </div>
       </div>
     </div>
@@ -62,25 +69,51 @@
 </template>
 
 <script setup lang="ts">
-import { roleLabels } from "@/data/siteContent";
-
-// The template picks each link's component with :is, which needs the component itself, not its tag name.
-const NuxtLink = resolveComponent("NuxtLink");
+import { projects, siteMeta } from "@/data/siteContent";
 
 const menuOpen = ref(false);
+const theme = ref<"light" | "dark">("light");
 const route = useRoute();
 
-const navLinks: { label: string; to: string; external?: boolean }[] = [
-  { label: "Home", to: "/" },
-  { label: "About", to: "/about" },
+const navLinks = [
+  { label: "Work", to: "/projects" },
   { label: "Experience", to: "/experience" },
-  { label: "Projects", to: "/projects" },
   { label: "Research", to: "/phd-overview" },
+  { label: "About", to: "/about" },
 ];
+
+const caseStudyPaths = projects.map((project) => project.link);
+
+// Case study pages live at the top level, so they count as part of Work.
+function isActive(to: string) {
+  const path = route.path.replace(/\/$/, "") || "/";
+  if (path === to) return true;
+  return to === "/projects" && caseStudyPaths.includes(path);
+}
 
 function closeMenu() {
   menuOpen.value = false;
 }
+
+// The saved choice is applied before first paint by the inline script in nuxt.config.ts.
+function toggleTheme() {
+  theme.value = theme.value === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = theme.value;
+  try {
+    localStorage.setItem("theme", theme.value);
+  } catch {
+    // Storage can be unavailable in private windows. The choice then lasts for this visit only.
+  }
+}
+
+onMounted(() => {
+  const saved = document.documentElement.dataset.theme;
+  if (saved === "light" || saved === "dark") {
+    theme.value = saved;
+  } else {
+    theme.value = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+});
 
 watch(
   () => route.fullPath,

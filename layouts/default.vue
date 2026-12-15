@@ -3,21 +3,25 @@
     <SiteNav />
     <slot />
     <footer class="footer">
-      <div class="container footer__inner">
+      <div class="container footer__cta">
         <div>
-          <p class="footer__eyebrow">Dave Austin</p>
-          <p class="footer__summary">
-            Software engineer building reliable systems across data platforms, AI infrastructure, and distributed workflows.
-          </p>
+          <p class="footer__eyebrow">Contact</p>
+          <h2>Let’s build something dependable.</h2>
         </div>
+        <div class="cta">
+          <a :href="`mailto:${siteMeta.email}`" class="btn btn--primary">{{ siteMeta.email }}</a>
+          <a :href="siteMeta.linkedin" target="_blank" rel="noopener noreferrer" class="btn">LinkedIn</a>
+        </div>
+      </div>
+      <div class="container footer__inner">
+        <p class="footer__meta">© {{ new Date().getFullYear() }} Dave Austin · {{ siteMeta.location }}</p>
         <div class="footer__links">
-          <a href="mailto:austindi1133@gmail.com">austindi1133@gmail.com</a>
-          <a href="https://github.com/austindi" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <a href="https://www.linkedin.com/in/dave-austin-ph-d-616865a9" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+          <NuxtLink to="/projects">Work</NuxtLink>
+          <NuxtLink to="/experience">Experience</NuxtLink>
+          <NuxtLink to="/phd-overview">Research</NuxtLink>
           <NuxtLink to="/about">About</NuxtLink>
-          <NuxtLink to="/projects">Projects</NuxtLink>
+          <a :href="siteMeta.github" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
-        <p class="footer__meta">© {{ new Date().getFullYear() }} Dave Austin</p>
       </div>
     </footer>
   </div>
@@ -25,4 +29,5 @@
 
 <script setup lang="ts">
 // Default layout: nav + page slot + footer. All pages use this unless they set a different layout.
+import { siteMeta } from "@/data/siteContent";
 </script>

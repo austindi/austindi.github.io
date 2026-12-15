@@ -10,6 +10,12 @@
         <p class="section__desc" style="max-width: 62ch; margin-top: 12px">
           Research experience that shaped how I approach software and systems engineering: computational modeling, large-scale simulation, reproducible analysis, and long-running scientific workflows.
         </p>
+        <div class="research-stats">
+          <a v-for="stat in researchStats" :key="stat.label" :href="`#${stat.id}`" class="research-stats__item">
+            <span class="research-stats__value">{{ stat.value }}</span>
+            <span class="research-stats__label">{{ stat.label }}</span>
+          </a>
+        </div>
       </div>
     </section>
 
@@ -40,7 +46,7 @@
           </article>
           <article class="research-card card">
             <div class="research-card__label">
-              <h3 class="research-card__heading">Earlier Undergraduate Research</h3>
+              <h3 class="research-card__heading">Undergraduate Research</h3>
               <p class="research-card__period">Aug 2014 – July 2018</p>
             </div>
             <p class="research-card__text">
@@ -55,7 +61,7 @@
     <section id="publications" class="section">
       <div class="container">
         <div class="section__head">
-          <h2 class="section__title">Peer-reviewed Papers</h2>
+          <h2 class="section__title">Peer-reviewed Papers <span class="section__count">{{ publications.length }}</span></h2>
           <p class="section__desc">
             Selected publications in catalysis, surface science, and computational physics.
           </p>
@@ -69,7 +75,7 @@
           >
             &#8592;
           </button>
-          <div class="carousel__wrapper">
+          <div ref="carouselWrapper" class="carousel__wrapper">
             <div class="carousel__slides">
               <article
                 v-for="(pub, i) in visiblePublications"
@@ -127,7 +133,7 @@
     <section id="oral" class="section">
       <div class="container">
         <div class="section__head">
-          <h2 class="section__title">Oral Presentations</h2>
+          <h2 class="section__title">Oral Presentations <span class="section__count">{{ oralPresentations.length }}</span></h2>
           <p class="section__desc">
             Invited and contributed talks at conferences and symposia.
           </p>
@@ -151,7 +157,7 @@
             class="btn"
             @click="showMoreOral = !showMoreOral"
           >
-            {{ showMoreOral ? "Show less" : "Show more" }}
+            {{ showMoreOral ? "Show less" : "Show all" }}
           </button>
         </div>
         <div v-if="showMoreOral && oralRest.length" class="presentation-list presentation-list--extra">
@@ -174,7 +180,7 @@
     <section id="posters" class="section">
       <div class="container">
         <div class="section__head">
-          <h2 class="section__title">Poster Presentations</h2>
+          <h2 class="section__title">Poster Presentations <span class="section__count">{{ posterPresentations.length }}</span></h2>
           <p class="section__desc">
             Poster presentations at conferences and symposia.
           </p>
@@ -198,7 +204,7 @@
             class="btn"
             @click="showMorePoster = !showMorePoster"
           >
-            {{ showMorePoster ? "Show less" : "Show more" }}
+            {{ showMorePoster ? "Show less" : "Show all" }}
           </button>
         </div>
         <div v-if="showMorePoster && posterRest.length" class="presentation-list presentation-list--extra">
@@ -270,6 +276,9 @@
 </template>
 
 <script setup lang="ts">
+import presentationData from "@/data/presentations.json";
+import publicationData from "@/data/publications.json";
+
 definePageMeta({
   title: "Scientific Background & Research Foundations — Dave Austin",
   description: "Peer-reviewed publications, oral and poster presentations",
@@ -360,12 +369,28 @@ const leadershipExperience: LeadershipItem[] = [
   },
 ];
 
-const oralPresentations = ref<Presentation[]>([]);
-const posterPresentations = ref<Presentation[]>([]);
-const publications = ref<Publication[]>([]);
+// Publications and presentations are bundled with the page at build time, so they always render with it.
+// They used to be fetched after load, and one failed request left all three sections empty.
+const publicationYear = (pub: Publication) => parseInt(String(pub.date || "0"), 10) || 0;
+
+const oralPresentations = ref<Presentation[]>(presentationData.oral ?? []);
+const posterPresentations = ref<Presentation[]>(presentationData.poster ?? []);
+const publications = ref<Publication[]>(
+  [...(publicationData as Publication[])].sort((a, b) => publicationYear(b) - publicationYear(a))
+);
+// Totals shown under the page heading. They count the data files, so they stay right as entries are added.
+const researchStats = computed(() => [
+  { id: "publications", value: publications.value.length, label: "Peer-reviewed papers" },
+  { id: "oral", value: oralPresentations.value.length, label: "Oral presentations" },
+  { id: "posters", value: posterPresentations.value.length, label: "Poster presentations" },
+]);
+
 const visibleCount = ref(1);
-const slideWidth = 300;
+// Narrowest a publication card may get. Cards then stretch to share the carousel's width evenly.
+const minSlideWidth = 260;
 const gap = 20;
+const carouselWrapper = ref<HTMLElement | null>(null);
+let carouselObserver: ResizeObserver | null = null;
 const showMoreOral = ref(false);
 const showMorePoster = ref(false);
 
@@ -434,9 +459,11 @@ const visiblePublications = computed(() =>
   publications.value.slice(0, Math.max(1, visibleCount.value))
 );
 
+// Counts how many whole cards fit in the carousel itself. Measuring the window instead rendered more
+// cards than the column could hold, so the extra ones were cut off.
 function calculateVisibleCount() {
-  const containerWidth = typeof window !== "undefined" ? window.innerWidth : 1100;
-  visibleCount.value = Math.max(1, Math.floor((containerWidth + gap) / (slideWidth + gap)));
+  const width = carouselWrapper.value?.clientWidth ?? 0;
+  visibleCount.value = Math.max(1, Math.floor((width + gap) / (minSlideWidth + gap)));
 }
 
 function rotateLeft() {
@@ -449,49 +476,78 @@ function rotateRight() {
   if (first) publications.value.push(first);
 }
 
-onMounted(async () => {
-  try {
-    const [presRes, pubRes] = await Promise.all([
-      fetch("/presentations.json"),
-      fetch("/publications.json"),
-    ]);
-    const presData = await presRes.json();
-    oralPresentations.value = presData.oral ?? [];
-    posterPresentations.value = presData.poster ?? [];
-
-    const pubData = await pubRes.json();
-    const list = Array.isArray(pubData) ? pubData : [];
-    list.sort((a, b) => {
-      const yearA = parseInt(String(a.date || "0"), 10) || 0;
-      const yearB = parseInt(String(b.date || "0"), 10) || 0;
-      return yearB - yearA;
-    });
-    publications.value = list;
-    calculateVisibleCount();
-    window.addEventListener("resize", calculateVisibleCount);
-  } catch {
-    oralPresentations.value = [];
-    posterPresentations.value = [];
-    publications.value = [];
+onMounted(() => {
+  calculateVisibleCount();
+  if (carouselWrapper.value) {
+    carouselObserver = new ResizeObserver(calculateVisibleCount);
+    carouselObserver.observe(carouselWrapper.value);
   }
 });
 
 onBeforeUnmount(() => {
-  if (typeof window !== "undefined") {
-    window.removeEventListener("resize", calculateVisibleCount);
-  }
+  carouselObserver?.disconnect();
 });
 </script>
 
 <style scoped>
+.research-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 32px;
+  border-top: 1px solid var(--text);
+  border-bottom: 1px solid var(--line);
+}
+
+.research-stats__item {
+  display: grid;
+  gap: 6px;
+  padding: 18px 16px 20px 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.research-stats__item + .research-stats__item {
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+}
+
+.research-stats__value {
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 3.4vw, 2.6rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.15s ease;
+}
+
+.research-stats__item:hover .research-stats__value {
+  color: var(--accent);
+}
+
+.research-stats__label {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.section__count {
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.5em;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--accent);
+  vertical-align: super;
+}
+
 /* Hover pop and border for cards and interactive elements (like project section) */
 .card {
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .card:hover {
-  transform: scale(1.02);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-lg);
   border-color: var(--border-hover);
 }
 
@@ -500,8 +556,7 @@ onBeforeUnmount(() => {
 }
 
 .btn:hover {
-  transform: scale(1.03);
-  border-color: var(--border-hover);
+  border-color: var(--text);
 }
 
 .carousel__arrow {
@@ -579,7 +634,7 @@ onBeforeUnmount(() => {
 
 .research-card__label {
   flex-shrink: 0;
-  width: 160px;
+  width: 180px;
 }
 
 .research-card__row {
@@ -725,7 +780,8 @@ onBeforeUnmount(() => {
 
 
 .publication-card {
-  flex: 0 0 300px;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 420px;
   padding: 16px;
   display: flex;
