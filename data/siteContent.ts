@@ -111,7 +111,7 @@ export const experience = [
     summary:
       "Builds production data, machine-learning and application platforms for a consumer lending fintech, from loan servicing integrations to underwriting models.",
     bullets: [
-      "Built and operate an applicant remarketing system in production: Prefect flows re-offer approved applicants who never signed, and a Nuxt app verifies identity with one-time codes and address checks before embedded e-signing. Deployed with Terraform across three AWS accounts; the test suite grew from 73 to 427 tests.",
+      "Built and operate an applicant remarketing system in production that has remarketed to 20,000 potential loans: Prefect flows re-offer approved applicants who never signed, and a Nuxt app verifies identity with one-time codes and address checks before embedded e-signing. Deployed with Terraform across three AWS accounts.",
       "Built the call-center dialer integration: a daily sync of about 117,000 contacts from Snowflake and a real-time update API (API Gateway, Lambda, SQS FIFO queues) that handles thousands of requests a day. Wrote the postmortem and regression tests after an outage.",
       "Built the company's MLflow model platform, where a controller turns each registered model version into its own scoring endpoint; cut scoring latency from about 2.3 s to 0.85 s per call.",
       "Took the underwriting probability-of-default model to production with Prefect training, live and batch scoring, and nightly scores in Snowflake; rescored about 716,000 applications with the live version.",
