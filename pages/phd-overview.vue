@@ -746,16 +746,17 @@ onBeforeUnmount(() => {
   line-height: 1.4;
 }
 
+/* Only the slide area clips. Clipping the whole carousel cut off the arrow buttons' focus ring. */
 .carousel {
   display: flex;
   align-items: center;
   gap: 12px;
-  overflow: hidden;
 }
 
 .carousel__wrapper {
   overflow: hidden;
   flex: 1;
+  min-width: 0;
 }
 
 .carousel__slides {

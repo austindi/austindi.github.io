@@ -83,5 +83,6 @@ const technologies = [
   "AWS ECS",
   "AWS CloudTrail",
   "SFTP",
+  "Terraform",
 ];
 </script>
