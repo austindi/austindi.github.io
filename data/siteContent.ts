@@ -296,6 +296,24 @@ export const resumeDownloads = [
 
 export const projects = [
   {
+    title: "Applicant Remarketing System",
+    category: "PowerPay · Full-Stack · Platforms",
+    problem:
+      "Approved loan applicants who never signed their contract were simply lost, with nothing following up on volume the company had already paid to acquire.",
+    design:
+      "Prefect flows reprice and re-offer unsigned applications by email and send daily reminders. A Nuxt app behind an encrypted link verifies the applicant with an address check and a one-time code, then takes them through embedded e-signing. An admin console controls the schedule and compares email versions.",
+    decisions: [
+      "Work out who is due a reminder from the email ledger on every run, so a schedule change applies the next day.",
+      "Re-check every application right before sending and skip the send when anything is off.",
+      "Halt the run if the ledger cannot be written, so no send goes unrecorded and gets repeated.",
+    ],
+    result:
+      "In production end to end, deployed with Terraform across three AWS accounts; the test suite grew from 73 to 427 tests.",
+    technologies: ["Prefect", "Python", "Nuxt", "TypeScript", "PostgreSQL", "Redis", "AWS ECS", "Terraform"],
+    link: "/applicant-remarketing-system",
+    status: "In production",
+  },
+  {
     title: "ML Model Platform (MLflow)",
     category: "PowerPay · AI Infrastructure · Platforms",
     problem:
@@ -327,7 +345,7 @@ export const projects = [
     ],
     result:
       "In production with an out-of-fold AUC of about 0.81; about 716,000 applications scored with the live version.",
-    technologies: ["Python", "LightGBM", "scikit-learn", "Snowflake", "Prefect", "MLflow"],
+    technologies: ["Python", "LightGBM", "scikit-learn", "Snowflake", "Prefect", "MLflow", "Terraform"],
     link: "/underwriting-risk-model",
     status: "In production",
   },
@@ -363,7 +381,7 @@ export const projects = [
     ],
     result:
       "Root-caused empty reports to a data replication gap, and cut one query from 217–250 seconds to about 10.",
-    technologies: ["SQL Server", "Snowflake", "SQL", "Python", "Prefect", "AWS"],
+    technologies: ["SQL Server", "Snowflake", "SQL", "Python", "Prefect", "AWS", "Terraform"],
     link: "/loan-reporting-engine",
   },
   {

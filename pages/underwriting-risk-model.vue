@@ -91,5 +91,6 @@ const technologies = [
   "MLflow",
   "Streamlit",
   "AWS",
+  "Terraform",
 ];
 </script>
