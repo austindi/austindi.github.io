@@ -38,6 +38,9 @@
         </div>
 
         <div class="site-nav__actions">
+          <button type="button" class="btn btn--nav" @click="toggleView">
+            {{ inLab ? "Standard view" : "Lab view" }}
+          </button>
           <button
             type="button"
             class="theme-toggle"
@@ -70,6 +73,7 @@
 
 <script setup lang="ts">
 import { projects, siteMeta } from "@/data/siteContent";
+import { saveViewMode } from "@/composables/useViewMode";
 
 const menuOpen = ref(false);
 const theme = ref<"light" | "dark">("light");
@@ -89,6 +93,15 @@ function isActive(to: string) {
   const path = route.path.replace(/\/$/, "") || "/";
   if (path === to) return true;
   return to === "/projects" && caseStudyPaths.includes(path);
+}
+
+// Switches between the standard pages and the lab, a 3D room holding the same content.
+const inLab = computed(() => route.path.startsWith("/lab"));
+
+function toggleView() {
+  closeMenu();
+  saveViewMode(inLab.value ? "standard" : "lab");
+  navigateTo(inLab.value ? "/" : "/lab");
 }
 
 function closeMenu() {

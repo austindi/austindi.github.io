@@ -1,6 +1,12 @@
 // nuxt.config.ts
 export default defineNuxtConfig({
   ssr: false, // Disable server-side rendering for static hosting
+  // Folders that are not part of the site. Each holds its own copy of node_modules, and watching
+  // them exhausts the dev server's file watchers ("EMFILE: too many open files").
+  ignore: [".claude/**", "animation-samples/**"],
+  vite: {
+    server: { watch: { ignored: ["**/.claude/**", "**/animation-samples/**"] } },
+  },
   nitro: {
     preset: "github-pages", // Simplifies GitHub Pages deployment
   },
@@ -18,7 +24,7 @@ export default defineNuxtConfig({
         { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" },
         {
           rel: "stylesheet",
-          href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap",
+          href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&family=Caveat:wght@500..700&display=swap",
         },
       ],
       script: [
@@ -46,5 +52,6 @@ export default defineNuxtConfig({
       ],
     },
   },
+  modules: ["@tresjs/nuxt"],
   css: ["@/assets/styles/main.css"],
 });

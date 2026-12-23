@@ -1,6 +1,7 @@
 <template>
   <main>
     <section class="hero home-hero">
+      <LazyHeroLattice />
       <div class="container home-hero__layout">
         <div class="home-hero__copy">
           <p class="home-hero__status">
@@ -15,6 +16,7 @@
           <div class="cta">
             <NuxtLink to="/projects" class="btn btn--primary">See my work</NuxtLink>
             <a :href="`mailto:${siteMeta.email}`" class="btn">Get in touch</a>
+            <NuxtLink to="/lab" class="btn">Enter the lab</NuxtLink>
             <NuxtLink to="/about" class="arrow-link home-hero__more">About me</NuxtLink>
           </div>
         </div>
@@ -145,8 +147,15 @@ import {
   siteMeta,
   skillGroups,
 } from "@/data/siteContent";
+import { savedViewMode } from "@/composables/useViewMode";
 
 definePageMeta({
+  // A visitor who last chose the lab view gets the lab as their home page. "Standard view" switches back.
+  middleware: [
+    () => {
+      if (savedViewMode() === "lab") return navigateTo("/lab", { replace: true });
+    },
+  ],
   title: "Dave Austin | Engineering Reliable Systems for Complex Problems",
   description:
     "Software engineer with a Ph.D. in computational physics building reliable systems across cloud platforms, data infrastructure, machine-learning and AI platforms, and distributed computing.",
@@ -159,7 +168,14 @@ const homeExperience = experience.filter((role) => role.showOnHome !== false).sl
 
 <style scoped>
 .home-hero {
+  position: relative;
   padding-top: 72px;
+}
+
+/* Keep the hero content above the animated lattice. */
+.home-hero > .container {
+  position: relative;
+  z-index: 1;
 }
 
 .home-hero__layout {
