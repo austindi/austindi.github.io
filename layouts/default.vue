@@ -2,7 +2,8 @@
   <div class="site-shell">
     <SiteNav />
     <slot />
-    <footer class="footer">
+    <!-- A page can ask for no footer (the lab does, so that it fits one screen with nothing below it). -->
+    <footer v-if="!route.meta.hideFooter" class="footer">
       <div class="container footer__cta">
         <div>
           <p class="footer__eyebrow">Contact</p>
@@ -30,4 +31,6 @@
 <script setup lang="ts">
 // Default layout: nav + page slot + footer. All pages use this unless they set a different layout.
 import { siteMeta } from "@/data/siteContent";
+
+const route = useRoute();
 </script>

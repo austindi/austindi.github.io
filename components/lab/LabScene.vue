@@ -1,0 +1,2251 @@
+<template>
+  <TresPerspectiveCamera :position="[0, 2.6, 11]" :fov="FOV" :near="0.1" :far="80" />
+  <primitive :object="root" />
+</template>
+
+<script setup lang="ts">
+// The lab view of the site: one room, seen from a fixed camera, where each object opens a section.
+// Everything is built from simple shapes in code, so there are no model files to download.
+// The page owns the content. This scene only reports which object the visitor hovers or clicks,
+// and moves the camera to the object the page says is selected.
+import {
+  BoxGeometry,
+  CanvasTexture,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  HemisphereLight,
+  PCFSoftShadowMap,
+  PMREMGenerator,
+  PointLight,
+  RepeatWrapping,
+  EdgesGeometry,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  Raycaster,
+  CapsuleGeometry,
+  SphereGeometry,
+  SRGBColorSpace,
+  Sprite,
+  SpriteMaterial,
+  TorusGeometry,
+  Vector2,
+  Vector3,
+} from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { useLoop, useTres } from "@tresjs/core";
+import presentationData from "@/data/presentations.json";
+import publicationData from "@/data/publications.json";
+import { grantsAndAwards } from "@/data/awards";
+
+const props = defineProps<{
+  // Id of the object the camera should move to, or null for the whole room.
+  selected: string | null;
+  // Shared with the page and read every frame, so pointer movement does not re-render the page:
+  // { hover: {x, y} | null, click: {x, y} | null, reduced: boolean, panelShift: number, move: {x, z} }
+  // move is the direction held on the keyboard: x is right, z is toward the camera, each -1, 0 or 1.
+  // x and y run from -1 to 1 across the canvas. panelShift is 1 when the info panel covers the
+  // right side of the canvas, so the selected object is framed in the space left of it.
+  control: Record<string, any>;
+}>();
+
+const emit = defineEmits<{
+  (event: "hover", id: string | null): void;
+  (event: "select", id: string | null): void;
+  // The object the scientist is standing next to, or null.
+  (event: "near", id: string | null): void;
+}>();
+
+const FOV = 55;
+const HALF_FOV_TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
+const WALL_Z = -3;
+const ACCENT = new Color("#3ddc97");
+const LABEL_IDLE = new Color("#aeb9b3");
+
+const root = new Group();
+
+// ----- Small builders -----
+function solid(colour: string, options: Record<string, unknown> = {}) {
+  return new MeshStandardMaterial({ color: colour, roughness: 0.8, metalness: 0.05, ...options });
+}
+
+function box(parent: Group, size: [number, number, number], at: [number, number, number], material: any) {
+  const mesh = new Mesh(new BoxGeometry(...size), material);
+  mesh.position.set(...at);
+  parent.add(mesh);
+  return mesh;
+}
+
+function tube(parent: Group, radius: number, length: number, at: [number, number, number], material: any, axis = "y") {
+  const mesh = new Mesh(new CylinderGeometry(radius, radius, length, 40), material);
+  mesh.position.set(...at);
+  if (axis === "x") mesh.rotation.z = Math.PI / 2;
+  if (axis === "z") mesh.rotation.x = Math.PI / 2;
+  parent.add(mesh);
+  return mesh;
+}
+
+// Draws on a 2D canvas and returns it as a texture, for screens, posters and labels.
+function drawn(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  draw(canvas.getContext("2d")!);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+// Printed surfaces take the room's light like paper does. Screens and lit signs pass glowing = true.
+function picture(parent: Group, size: [number, number], at: [number, number, number], texture: CanvasTexture, glowing = false) {
+  const material = glowing
+    ? new MeshBasicMaterial({ map: texture })
+    : new MeshStandardMaterial({ map: texture, roughness: 0.85, metalness: 0 });
+  const mesh = new Mesh(new PlaneGeometry(...size), material);
+  mesh.position.set(...at);
+  parent.add(mesh);
+  return mesh;
+}
+
+// Writes text wrapped to a width, at most a given number of lines, and returns the y below the last line.
+function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, lineHeight: number, maxLines: number) {
+  const words = text.split(" ");
+  let line = "";
+  let lines = 0;
+  for (let index = 0; index < words.length && lines < maxLines; index++) {
+    const next = line ? `${line} ${words[index]}` : words[index];
+    if (ctx.measureText(next).width > width && line) {
+      const last = lines === maxLines - 1;
+      ctx.fillText(last ? `${line}…` : line, x, y + lines * lineHeight);
+      lines += 1;
+      line = words[index];
+      if (last) return y + lines * lineHeight;
+    } else line = next;
+  }
+  if (line && lines < maxLines) {
+    ctx.fillText(line, x, y + lines * lineHeight);
+    lines += 1;
+  }
+  return y + lines * lineHeight;
+}
+
+// Rows of short bars that read as text from a distance.
+function textLines(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, rows: number, colour: string, gap = 14) {
+  ctx.fillStyle = colour;
+  for (let row = 0; row < rows; row++) {
+    const length = width * (0.55 + 0.45 * Math.abs(Math.sin(row * 2.3 + x)));
+    ctx.fillRect(x, y + row * gap, length, 5);
+  }
+}
+
+// A surface texture: a base colour with fine random speckle, and an optional pattern drawn over it.
+// Real paint, vinyl and laminate are never one flat colour, and that unevenness is most of what
+// separates them from a cartoon.
+function surface(base: string, speckle: number, repeat: [number, number], pattern?: (ctx: CanvasRenderingContext2D, size: number) => void) {
+  const size = 512;
+  const texture = drawn(size, size, (ctx) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, size, size);
+    for (let dot = 0; dot < 9000; dot++) {
+      const shade = Math.random() < 0.5 ? 0 : 255;
+      ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${Math.random() * speckle})`;
+      const length = 1 + Math.random() * 3;
+      ctx.fillRect(Math.random() * size, Math.random() * size, length, length);
+    }
+    pattern?.(ctx, size);
+  });
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.repeat.set(...repeat);
+  texture.anisotropy = 8;
+  return texture;
+}
+
+// ----- Room -----
+// The room is a real box: a back wall, two side walls, a ceiling, and an open front the camera looks through.
+const SIDE_X = 9.6; // side walls
+const FRONT_Z = 8.4; // the front wall, opposite the back wall
+const CEILING_Y = 5.4;
+const ROOM_WIDTH = SIDE_X * 2;
+const ROOM_DEPTH = FRONT_Z - WALL_Z;
+// The walls, floor and ceiling run on past the walkable floor, so the camera always stands inside the room.
+const SHELL_DEPTH = ROOM_DEPTH + 13;
+// Painted wall.
+const wallMaterial = new MeshStandardMaterial({ map: surface("#b9c0bc", 0.05, [8, 3.5]), roughness: 0.95, metalness: 0 });
+box(root, [ROOM_WIDTH + 0.4, CEILING_Y, 0.2], [0, CEILING_Y / 2, WALL_Z - 0.1], wallMaterial);
+const sideWallMaterial = new MeshStandardMaterial({ map: surface("#b3bab6", 0.05, [4, 3.5]), roughness: 0.95, metalness: 0 });
+for (const side of [-1, 1]) {
+  box(root, [0.2, CEILING_Y, SHELL_DEPTH], [side * (SIDE_X + 0.1), CEILING_Y / 2, WALL_Z + (SHELL_DEPTH) / 2], sideWallMaterial);
+  box(root, [0.04, 0.14, SHELL_DEPTH], [side * (SIDE_X - 0.02), 0.07, WALL_Z + (SHELL_DEPTH) / 2], solid("#4a5250", { roughness: 0.6 }));
+}
+// The fourth wall closes the room when seen from inside. It is one-sided, so the camera can still
+// look in through it from outside when it pulls back to show an object.
+const frontWall = new Mesh(new PlaneGeometry(ROOM_WIDTH + 0.4, CEILING_Y), sideWallMaterial);
+frontWall.rotation.y = Math.PI;
+frontWall.position.set(0, CEILING_Y / 2, FRONT_Z);
+frontWall.userData.noShadow = true;
+root.add(frontWall);
+const frontSkirting = new Mesh(new PlaneGeometry(ROOM_WIDTH, 0.14), solid("#4a5250", { roughness: 0.6 }));
+frontSkirting.rotation.y = Math.PI;
+frontSkirting.position.set(0, 0.07, FRONT_Z - 0.01);
+frontSkirting.userData.noShadow = true;
+root.add(frontSkirting);
+const ceiling = box(root, [ROOM_WIDTH + 0.4, 0.2, SHELL_DEPTH], [0, CEILING_Y + 0.1, WALL_Z + (SHELL_DEPTH) / 2], solid("#d8dcda", { roughness: 1, emissive: "#6f7371" }));
+ceiling.userData.noShadow = true;
+// Vinyl floor tiles with thin joints and a slight sheen.
+const floorMaterial = new MeshStandardMaterial({
+  map: surface("#7d8583", 0.09, [ROOM_WIDTH / 1.2, (SHELL_DEPTH) / 1.2], (ctx, size) => {
+    ctx.strokeStyle = "rgba(20, 24, 23, 0.55)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(0, 0, size, size);
+  }),
+  roughness: 0.42,
+  metalness: 0,
+});
+const floor = new Mesh(new PlaneGeometry(ROOM_WIDTH, SHELL_DEPTH), floorMaterial);
+floor.rotation.x = -Math.PI / 2;
+floor.position.set(0, 0, WALL_Z + (SHELL_DEPTH) / 2);
+root.add(floor);
+// Skirting board, and a rail of trunking with sockets along the wall as lab benches have.
+box(root, [ROOM_WIDTH, 0.14, 0.04], [0, 0.07, WALL_Z + 0.02], solid("#4a5250", { roughness: 0.6 }));
+box(root, [ROOM_WIDTH, 0.1, 0.05], [0, 1.42, WALL_Z + 0.025], solid("#d9dddb", { roughness: 0.5 }));
+for (let socket = -7; socket <= 7; socket += 2.3) box(root, [0.16, 0.075, 0.012], [socket, 1.42, WALL_Z + 0.056], solid("#f3f4f2", { roughness: 0.4 }));
+// Ceiling light fittings: a housing with a bright diffuser.
+for (const x of [-5.2, 0, 5.2]) {
+  for (const z of [WALL_Z + 1.9, WALL_Z + 5.7, WALL_Z + 9.5]) {
+    box(root, [3.4, 0.08, 0.5], [x, CEILING_Y - 0.04, z], solid("#cfd4d2", { roughness: 0.5 })).userData.noShadow = true;
+    box(root, [3.2, 0.03, 0.36], [x, CEILING_Y - 0.09, z], new MeshBasicMaterial({ color: "#f6fbf8" }));
+  }
+}
+
+// Things the scientist cannot walk through: [min x, max x, min z, max z] on the floor.
+const obstacles: [number, number, number, number][] = [];
+function blocks(minX: number, maxX: number, minZ: number, maxZ: number) {
+  obstacles.push([minX, maxX, minZ, maxZ]);
+}
+
+// Furniture along the side walls. It is scenery for now, and marks where more machines can go.
+{
+  const shelfMetal = solid("#aeb5b8", { roughness: 0.45, metalness: 0.7 });
+  // Left wall: open shelving with storage boxes and bottles.
+  const shelf = new Group();
+  shelf.position.set(-SIDE_X + 0.3, 0, FRONT_Z - 1.6);
+  for (const z of [-1.1, 1.1]) for (const x of [-0.22, 0.22]) box(shelf, [0.04, 2.2, 0.04], [x, 1.1, z], shelfMetal);
+  const boxTints = ["#4f6d7a", "#c9a25d", "#7b8c6f", "#8a5a4a", "#d9dcd8"];
+  for (let level = 0; level < 4; level++) {
+    box(shelf, [0.5, 0.03, 2.24], [0, 0.3 + level * 0.6, 0], shelfMetal);
+    for (let item = 0; item < 4; item++) {
+      const height = 0.22 + ((level * 3 + item * 5) % 4) * 0.06;
+      box(shelf, [0.36, height, 0.4], [0, 0.315 + level * 0.6 + height / 2, -0.8 + item * 0.54], solid(boxTints[(level + item * 2) % boxTints.length], { roughness: 0.9 }));
+    }
+  }
+  root.add(shelf);
+  blocks(-SIDE_X, -SIDE_X + 0.6, FRONT_Z - 2.8, FRONT_Z - 0.4);
+  // Right wall: gas cylinders chained to a rack, and a tall freezer.
+  for (let bottle = 0; bottle < 3; bottle++) {
+    const z = WALL_Z + 0.5 + bottle * 0.42;
+    tube(root, 0.16, 1.35, [SIDE_X - 0.28, 0.675, z], solid(["#2f5d8a", "#6c7a80", "#2e7d57"][bottle], { roughness: 0.4, metalness: 0.5 }));
+    const cap = new Mesh(new SphereGeometry(0.16, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), steelCap());
+    cap.position.set(SIDE_X - 0.28, 1.35, z);
+    root.add(cap);
+    tube(root, 0.04, 0.14, [SIDE_X - 0.28, 1.56, z], steelCap());
+  }
+  box(root, [0.05, 0.05, 1.4], [SIDE_X - 0.08, 1.0, WALL_Z + 0.92], shelfMetal);
+  blocks(SIDE_X - 0.5, SIDE_X, WALL_Z + 0.2, WALL_Z + 1.7);
+  box(root, [0.8, 2.0, 0.85], [SIDE_X - 0.42, 1.0, FRONT_Z - 0.9], solid("#e6e9e7", { roughness: 0.35 }));
+  box(root, [0.02, 0.6, 0.04], [SIDE_X - 0.83, 1.2, FRONT_Z - 1.2], shelfMetal);
+  box(root, [0.01, 0.1, 0.22], [SIDE_X - 0.825, 1.75, FRONT_Z - 0.8], new MeshBasicMaterial({ color: "#0f2a22" }));
+  blocks(SIDE_X - 0.85, SIDE_X, FRONT_Z - 1.35, FRONT_Z - 0.45);
+}
+function steelCap() {
+  return solid("#c9d0d3", { roughness: 0.25, metalness: 1 });
+}
+
+// ----- Lights -----
+// Sky and floor bounce, then one overhead light that casts the shadows.
+root.add(new HemisphereLight("#eef3f4", "#5b615f", 1.0));
+const overhead = new DirectionalLight("#fff8ee", 2.1);
+overhead.position.set(1.5, 12, 5.2);
+overhead.target.position.set(0, 0, WALL_Z + 5);
+overhead.castShadow = true;
+overhead.shadow.mapSize.set(2048, 2048);
+overhead.shadow.camera.left = -14;
+overhead.shadow.camera.right = 14;
+overhead.shadow.camera.top = 13;
+overhead.shadow.camera.bottom = -11;
+overhead.shadow.camera.near = 1;
+overhead.shadow.camera.far = 30;
+overhead.shadow.bias = -0.0004;
+overhead.shadow.normalBias = 0.03;
+overhead.shadow.radius = 5;
+root.add(overhead, overhead.target);
+// A softer light from the other side, without shadows, so the front wall and the benches on it are lit too.
+const fill = new DirectionalLight("#eef3f4", 1.1);
+fill.position.set(-2, 9, WALL_Z - 4);
+fill.target.position.set(0, 1, FRONT_Z);
+root.add(fill, fill.target);
+// The glow of the monitors on the desk, and of the hot sample through the microscope's window.
+// They are added to the desk and the microscope further down, so they move with them.
+const monitorGlow = new PointLight("#9fe8d0", 1.6, 4, 2);
+monitorGlow.position.set(0.7, 1.8, WALL_Z + 1.7);
+const sampleLight = new PointLight("#ff9a4a", 1.6, 4, 2);
+sampleLight.position.set(4.25, 1.6, WALL_Z + 2.5);
+
+// ----- Stations: the clickable objects -----
+type Station = {
+  id: string;
+  group: Group;
+  // Holds the object, its click box, outline and label. Turning and moving it puts the object on another wall.
+  place: Group;
+  // How far it is turned about the vertical: 0 on the back wall, where every object is first built.
+  turn: number;
+  hit: Mesh;
+  outline: LineSegments;
+  label: Sprite;
+  centre: Vector3;
+  // Where the camera looks when the object is selected, if that is not its centre.
+  aim?: Vector3;
+  width: number;
+  distance: number;
+  glow: number;
+};
+const stations: Station[] = [];
+
+// A label is a pill sized to its own text, however long, so the words never run past its ends.
+const measure = document.createElement("canvas").getContext("2d")!;
+const LABEL_FONT = "500 40px 'Geist Mono', ui-monospace, Menlo, monospace";
+function makeLabel(text: string) {
+  const words = text.toUpperCase();
+  measure.font = LABEL_FONT;
+  // The mono font may still be loading, in which case a wider fallback is drawn: allow for that.
+  const textWidth = Math.max(measure.measureText(words).width, words.length * 25);
+  const width = Math.ceil(textWidth + 76);
+  const texture = drawn(width + 16, 112, (ctx) => {
+    ctx.font = LABEL_FONT;
+    ctx.fillStyle = "rgba(8, 12, 11, 0.86)";
+    ctx.beginPath();
+    ctx.roundRect(8, 20, width, 72, 36);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    // Squeezed to fit as a last resort, if the fallback font turns out wider still.
+    ctx.fillText(words, 8 + width / 2, 58, width - 44);
+  });
+  const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false, color: LABEL_IDLE.clone() }));
+  // Half a metre tall, and as wide as the pill needs.
+  sprite.scale.set((0.5 * (width + 16)) / 112, 0.5, 1);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+// size and centre describe the box a click must land in. distance is how close the camera comes.
+function station(id: string, label: string, centre: [number, number, number], size: [number, number, number], distance: number) {
+  const place = new Group();
+  root.add(place);
+  const group = new Group();
+  place.add(group);
+
+  const hit = new Mesh(new BoxGeometry(...size), new MeshBasicMaterial());
+  hit.position.set(...centre);
+  hit.visible = false;
+  hit.userData.id = id;
+  place.add(hit);
+
+  const outline = new LineSegments(
+    new EdgesGeometry(new BoxGeometry(size[0] + 0.12, size[1] + 0.12, size[2] + 0.12)),
+    new LineBasicMaterial({ color: ACCENT, transparent: true, opacity: 0 })
+  );
+  outline.position.set(...centre);
+  place.add(outline);
+
+  const tag = makeLabel(label);
+  tag.position.set(centre[0], centre[1] + size[1] / 2 + 0.36, centre[2] + size[2] / 2);
+  place.add(tag);
+
+  const entry: Station = { id, group, place, turn: 0, hit, outline, label: tag, centre: new Vector3(...centre), width: size[0], distance, glow: 0 };
+  stations.push(entry);
+  return group;
+}
+
+// Bench tops are black epoxy resin, as in a working lab. Frames are powder-coated steel.
+const wood = solid("#17191a", { roughness: 0.32 });
+const dark = solid("#121516", { roughness: 0.45 });
+const frame = solid("#8d9598", { roughness: 0.45, metalness: 0.6 });
+const steel = solid("#c9d0d3", { roughness: 0.22, metalness: 1 });
+const steelDark = solid("#8b9498", { roughness: 0.3, metalness: 1 });
+const corkBoard = new MeshStandardMaterial({ map: surface("#9c7850", 0.22, [3, 2]), roughness: 1 });
+const whiteboardFrame = solid("#c4c9cb", { roughness: 0.35, metalness: 0.8 });
+
+// --- Poster board: talks and posters ---
+{
+  const group = station("posters", "Talks & posters", [-5.6, 2.75, WALL_Z + 0.1], [2.7, 1.7, 0.2], 4.6);
+  box(group, [2.7, 1.7, 0.08], [-5.6, 2.75, WALL_Z + 0.04], solid("#b08a5c", { roughness: 0.7 }));
+  box(group, [2.54, 1.54, 0.04], [-5.6, 2.75, WALL_Z + 0.09], corkBoard);
+  const tints = ["#3ddc97", "#4db8ff", "#ffb020"];
+  // The three sheets pinned to the board in the room, chosen by title from the full list of talks and posters.
+  const everything = [...presentationData.oral, ...presentationData.poster];
+  const boardSheets = [
+    "Molecular Interactions at Organic-Inorganic Interfaces: Formation of Kagome-like Lattices",
+    "Water-Gas Shift Reaction Mechanisms on Ligand Coordinated Pt-Single Atom Catalyst: insights from DFT",
+    "The use of high-performance computers in studying chemical reactions and novel structure formation on surfaces",
+  ].map((title) => everything.find((item) => item.title.trim().toLowerCase() === title.toLowerCase()));
+  tints.forEach((tint, index) => {
+    // Each sheet is one of the real talks: its title, where it was shown and when.
+    const shown = boardSheets[index];
+    const poster = drawn(384, 576, (ctx) => {
+      ctx.fillStyle = "#f3f5f1";
+      ctx.fillRect(0, 0, 384, 576);
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, 384, 70);
+      ctx.fillStyle = "#1c2a25";
+      ctx.font = "700 27px 'Geist', system-ui, sans-serif";
+      ctx.textBaseline = "top";
+      const lineEnd = wrapText(ctx, shown?.title ?? "", 22, 92, 340, 33, 7);
+      ctx.font = "500 19px 'Geist', system-ui, sans-serif";
+      ctx.fillStyle = "#4d5a55";
+      const eventEnd = wrapText(ctx, shown?.event ?? "", 22, lineEnd + 14, 340, 24, 3);
+      ctx.fillText(shown?.date ?? "", 22, eventEnd + 6);
+      // A figure panel and some body text below.
+      ctx.fillStyle = "#1c2a25";
+      ctx.fillRect(22, 400, 150, 150);
+      ctx.fillStyle = tint;
+      for (let dot = 0; dot < 16; dot++) ctx.fillRect(34 + (dot % 4) * 34, 412 + Math.floor(dot / 4) * 34, 20, 20);
+      textLines(ctx, 190, 404, 170, 10, "#8a938e");
+    });
+    picture(group, [0.68, 1.18], [-6.4 + index * 0.8, 2.75, WALL_Z + 0.12], poster);
+  });
+}
+
+// --- Papers on a table: publications ---
+{
+  const group = station("papers", "Publications", [-5.6, 0.75, WALL_Z + 1.25], [2.5, 1.5, 1.3], 4.4);
+  box(group, [2.4, 0.1, 1.1], [-5.6, 1.0, WALL_Z + 1.25], wood);
+  for (const x of [-6.65, -4.55]) for (const z of [0.82, 1.68]) box(group, [0.07, 0.95, 0.07], [x, 0.475, WALL_Z + z], frame);
+  // The top sheet of each stack is the first page of a real paper: journal, title and its figure.
+  const frontPage = (index: number) => {
+    const paper = publicationData[index];
+    const canvas = document.createElement("canvas");
+    canvas.width = 384;
+    canvas.height = 496;
+    const ctx = canvas.getContext("2d")!;
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = 4;
+    const draw = (figure?: HTMLImageElement) => {
+      ctx.fillStyle = "#f6f7f3";
+      ctx.fillRect(0, 0, 384, 496);
+      ctx.textBaseline = "top";
+      ctx.fillStyle = "#0b7a53";
+      ctx.font = "600 17px 'Geist Mono', ui-monospace, Menlo, monospace";
+      ctx.fillText(`${paper?.journal ?? ""} · ${paper?.date ?? ""}`.toUpperCase(), 26, 26, 332);
+      ctx.fillStyle = "#1c2421";
+      ctx.font = "700 23px 'Geist', system-ui, sans-serif";
+      const titleEnd = wrapText(ctx, paper?.title ?? "", 26, 56, 332, 28, 5);
+      textLines(ctx, 26, titleEnd + 16, 150, 14, "#9aa29d", 15);
+      if (figure) ctx.drawImage(figure, 196, titleEnd + 16, 162, (162 * figure.height) / figure.width);
+      else {
+        ctx.fillStyle = "#d9e6df";
+        ctx.fillRect(196, titleEnd + 16, 162, 130);
+      }
+      texture.needsUpdate = true;
+    };
+    draw();
+    if (paper?.image_url) {
+      const figure = new Image();
+      figure.onload = () => draw(figure);
+      figure.src = `/${paper.image_url}`;
+    }
+    return texture;
+  };
+  const pages = [frontPage(0), frontPage(1), frontPage(2)];
+  const paper = solid("#e9ece7", { roughness: 1 });
+  [
+    [-6.25, 0.12, 0.18, 8],
+    [-5.55, -0.2, 0.08, 5],
+    [-4.9, 0.3, 0.14, 11],
+  ].forEach(([x, turn, shift, sheets], stackIndex) => {
+    const height = sheets * 0.012;
+    const stack = box(group, [0.5, height, 0.66], [x, 1.05 + height / 2, WALL_Z + 1.2 + shift], paper);
+    stack.rotation.y = turn;
+    const top = picture(group, [0.5, 0.66], [x, 1.052 + height, WALL_Z + 1.2 + shift], pages[stackIndex]);
+    top.rotation.set(-Math.PI / 2, 0, turn);
+  });
+}
+
+// --- Whiteboard: how I build systems, the numbers, how I work and the toolbox ---
+{
+  const group = station("whiteboard", "How I build", [-2.5, 2.75, WALL_Z + 0.1], [2.5, 1.6, 0.2], 4.4);
+  box(group, [2.5, 1.6, 0.06], [-2.5, 2.75, WALL_Z + 0.03], whiteboardFrame);
+  const sketch = drawn(768, 480, (ctx) => {
+    ctx.fillStyle = "#eef1ed";
+    ctx.fillRect(0, 0, 768, 480);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "#1e2b26";
+    ctx.fillStyle = "#1e2b26";
+    ctx.font = "600 26px 'Geist', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const nodes: [number, number, string][] = [
+      [120, 130, "Sources"],
+      [384, 130, "Workflows"],
+      [648, 130, "Warehouse"],
+      [384, 330, "Models"],
+      [648, 330, "Apps"],
+    ];
+    nodes.forEach(([x, y, name]) => {
+      ctx.strokeRect(x - 92, y - 42, 184, 84);
+      ctx.fillText(name, x, y);
+    });
+    const arrow = (x1: number, y1: number, x2: number, y2: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - 18 * Math.cos(angle - 0.45), y2 - 18 * Math.sin(angle - 0.45));
+      ctx.lineTo(x2 - 18 * Math.cos(angle + 0.45), y2 - 18 * Math.sin(angle + 0.45));
+      ctx.fill();
+    };
+    arrow(212, 130, 288, 130);
+    arrow(476, 130, 552, 130);
+    arrow(384, 172, 384, 284);
+    arrow(648, 172, 648, 284);
+    arrow(476, 330, 552, 330);
+    ctx.strokeStyle = "#0b7a53";
+    ctx.beginPath();
+    ctx.moveTo(40, 430);
+    ctx.bezierCurveTo(160, 400, 220, 450, 330, 425);
+    ctx.stroke();
+  });
+  const board = picture(group, [2.36, 1.46], [-2.5, 2.75, WALL_Z + 0.07], sketch);
+  // A whiteboard is glossy.
+  (board.material as MeshStandardMaterial).roughness = 0.3;
+  box(group, [1.2, 0.05, 0.1], [-2.5, 1.93, WALL_Z + 0.1], whiteboardFrame);
+}
+
+// --- Desk and computer: software and data engineering work ---
+const CHAIR_X = 0.55;
+const CHAIR_Z = WALL_Z + 2.58;
+let screenTexture: CanvasTexture | null = null;
+let screenCtx: CanvasRenderingContext2D | null = null;
+{
+  const group = station("computer", "Software & data work", [0.7, 1.15, WALL_Z + 1.3], [3.3, 2.3, 1.5], 5.2);
+  box(group, [3.2, 0.1, 1.3], [0.7, 1.0, WALL_Z + 1.3], wood);
+  const cabinet = solid("#dfe3e1", { roughness: 0.55 });
+  for (const x of [-0.6, 2.0]) {
+    box(group, [0.55, 0.92, 1.15], [x, 0.49, WALL_Z + 1.3], cabinet);
+    // Three drawer fronts with handles.
+    for (let drawer = 0; drawer < 3; drawer++) {
+      box(group, [0.49, 0.27, 0.012], [x, 0.2 + drawer * 0.3, WALL_Z + 1.881], solid("#eceeed", { roughness: 0.5 }));
+      box(group, [0.2, 0.018, 0.02], [x, 0.29 + drawer * 0.3, WALL_Z + 1.897], frame);
+    }
+  }
+  // A task chair, pushed back from the desk.
+  {
+    const fabric = solid("#2b3238", { roughness: 0.95 });
+    const chair = new Group();
+    chair.position.set(CHAIR_X, 0, CHAIR_Z);
+    chair.rotation.y = Math.PI;
+    box(chair, [0.48, 0.08, 0.46], [0, 0.5, 0], fabric);
+    box(chair, [0.44, 0.5, 0.06], [0, 0.88, -0.22], fabric);
+    box(chair, [0.05, 0.3, 0.03], [0, 0.6, -0.25], dark);
+    tube(chair, 0.03, 0.36, [0, 0.28, 0], frame);
+    for (let spoke = 0; spoke < 5; spoke++) {
+      const angle = (spoke / 5) * Math.PI * 2;
+      const arm = box(chair, [0.3, 0.035, 0.045], [Math.cos(angle) * 0.15, 0.09, Math.sin(angle) * 0.15], dark);
+      arm.rotation.y = -angle;
+      tube(chair, 0.035, 0.03, [Math.cos(angle) * 0.3, 0.035, Math.sin(angle) * 0.3], dark, "x");
+    }
+    group.add(chair);
+  }
+  // Two monitors, angled slightly toward the chair.
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 400;
+  screenCtx = canvas.getContext("2d");
+  screenTexture = new CanvasTexture(canvas);
+  screenTexture.colorSpace = SRGBColorSpace;
+  const code = drawn(640, 400, (ctx) => {
+    ctx.fillStyle = "#07100d";
+    ctx.fillRect(0, 0, 640, 400);
+    const colours = ["#3ddc97", "#8fa39a", "#4db8ff", "#8fa39a", "#ffb020"];
+    for (let row = 0; row < 19; row++) {
+      const indent = 24 + (row % 5 === 0 ? 0 : row % 3 === 0 ? 56 : 28);
+      ctx.fillStyle = colours[row % colours.length];
+      ctx.fillRect(indent, 22 + row * 19, 90 + ((row * 97) % 260), 8);
+      if (row % 4 === 1) ctx.fillRect(indent + 120 + ((row * 97) % 260), 22 + row * 19, 70, 8);
+    }
+  });
+  [
+    [-0.12, 0.16, code],
+    [1.52, -0.16, screenTexture],
+  ].forEach(([x, turn, texture]) => {
+    const monitor = new Group();
+    monitor.position.set(x as number, 1.05, WALL_Z + 1.0);
+    monitor.rotation.y = turn as number;
+    box(monitor, [1.5, 0.95, 0.06], [0, 0.72, 0], dark);
+    picture(monitor, [1.4, 0.85], [0, 0.72, 0.035], texture as CanvasTexture, true);
+    box(monitor, [0.1, 0.3, 0.06], [0, 0.15, -0.03], dark);
+    box(monitor, [0.5, 0.03, 0.26], [0, 0.015, 0], dark);
+    group.add(monitor);
+  });
+  // Keyboard: an aluminium body tilted toward the typist, with rows of separate keycaps drawn on top.
+  {
+    const keyboard = new Group();
+    keyboard.position.set(0.62, 1.05, WALL_Z + 1.62);
+    keyboard.rotation.x = 0.07;
+    box(keyboard, [0.66, 0.022, 0.24], [0, 0.016, 0], solid("#2b3033", { roughness: 0.35, metalness: 0.7 }));
+    const keys = drawn(660, 240, (ctx) => {
+      ctx.fillStyle = "#1c2023";
+      ctx.fillRect(0, 0, 660, 240);
+      // Five rows. Each list is the width of every key in that row, in key units.
+      const rows = [
+        [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2],
+        [1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5],
+        [1.8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.2],
+        [2.3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.7],
+        [1.3, 1.3, 1.3, 6.2, 1.3, 1.3, 1.3, 1.3],
+      ];
+      const unit = 42;
+      rows.forEach((row, rowIndex) => {
+        let x = 16;
+        for (const width of row) {
+          const w = width * unit - 5;
+          ctx.fillStyle = "#3a4044";
+          ctx.beginPath();
+          ctx.roundRect(x, 14 + rowIndex * 43, w, 38, 6);
+          ctx.fill();
+          // A lighter top face, so each cap reads as raised.
+          ctx.fillStyle = "#4a5156";
+          ctx.beginPath();
+          ctx.roundRect(x + 3, 16 + rowIndex * 43, w - 6, 30, 5);
+          ctx.fill();
+          x += width * unit;
+        }
+      });
+    });
+    const top = picture(keyboard, [0.64, 0.23], [0, 0.0285, 0], keys);
+    top.rotation.x = -Math.PI / 2;
+    (top.material as MeshStandardMaterial).roughness = 0.6;
+    group.add(keyboard);
+  }
+  // Mouse: a rounded body on a mat, with a split for the two buttons and a scroll wheel.
+  {
+    box(group, [0.34, 0.006, 0.28], [1.32, 1.053, WALL_Z + 1.62], solid("#15181a", { roughness: 1 }));
+    const mouse = new Group();
+    mouse.position.set(1.32, 1.056, WALL_Z + 1.63);
+    const shell = new Mesh(new SphereGeometry(1, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2), solid("#2b3033", { roughness: 0.3, metalness: 0.2 }));
+    shell.scale.set(0.05, 0.036, 0.085);
+    mouse.add(shell);
+    box(mouse, [0.003, 0.004, 0.07], [0, 0.03, -0.045], solid("#0c0e0f")).rotation.x = 0.42;
+    const wheel = tube(mouse, 0.011, 0.012, [0, 0.031, -0.04], solid("#7d888d", { roughness: 0.4, metalness: 0.6 }), "x");
+    wheel.userData.noShadow = true;
+    group.add(mouse);
+  }
+  // A small tower on the desk with a power light.
+    box(group, [0.3, 0.42, 0.42], [2.05, 1.26, WALL_Z + 1.05], dark);
+  box(group, [0.03, 0.03, 0.01], [2.05, 1.4, WALL_Z + 1.262], new MeshBasicMaterial({ color: ACCENT }));
+}
+
+// The right-hand monitor shows a pipeline run: a row of tasks that complete one after another.
+function drawScreen(elapsed: number) {
+  if (!screenCtx || !screenTexture) return;
+  const ctx = screenCtx;
+  ctx.fillStyle = "#07100d";
+  ctx.fillRect(0, 0, 640, 400);
+  ctx.fillStyle = "#8fa39a";
+  ctx.fillRect(28, 26, 200, 10);
+  const rows = 6;
+  const progress = (elapsed * 0.9) % (rows + 2);
+  for (let row = 0; row < rows; row++) {
+    const y = 70 + row * 50;
+    const done = progress > row + 1;
+    const running = !done && progress > row;
+    ctx.fillStyle = done ? "#3ddc97" : running ? "#ffb020" : "#25322d";
+    ctx.beginPath();
+    ctx.arc(46, y + 12, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#1a2521";
+    ctx.fillRect(80, y, 520, 24);
+    ctx.fillStyle = done ? "#1f8f63" : "#b9801f";
+    if (done || running) ctx.fillRect(80, y, 520 * (done ? 1 : progress - row), 24);
+  }
+  screenTexture.needsUpdate = true;
+}
+drawScreen(0);
+
+// --- Award plaques on the wall ---
+{
+  const group = station("awards", "Awards", [0.7, 4.0, WALL_Z + 0.1], [2.5, 0.85, 0.2], 4.2);
+  // The three plaques on the wall in the room, chosen by name. The full list opens when the wall is used.
+  const wallAwards = ["UCF Order of the Pegasus", "AVS NSTD Graduate Student", "Resolv Cluster International Research Fellowship"].map((name) =>
+    grantsAndAwards.find((award) => award.name === name)
+  );
+  const tints = ["#ffb020", "#4db8ff", "#3ddc97"];
+  tints.forEach((tint, index) => {
+    const x = -0.1 + index * 0.8;
+    // A plaque: a walnut board with a bevelled edge, and an engraved brass plate screwed to it.
+    box(group, [0.68, 0.82, 0.05], [x, 4.0, WALL_Z + 0.03], solid("#3d2413", { roughness: 0.45 }));
+    box(group, [0.62, 0.76, 0.02], [x, 4.0, WALL_Z + 0.06], solid("#5c391f", { roughness: 0.4 }));
+    const certificate = drawn(256, 320, (ctx) => {
+      const brass = ctx.createLinearGradient(0, 0, 256, 320);
+      brass.addColorStop(0, "#e9cf86");
+      brass.addColorStop(0.45, "#c9a44c");
+      brass.addColorStop(0.7, "#f0dc9c");
+      brass.addColorStop(1, "#b98f3a");
+      ctx.fillStyle = brass;
+      ctx.fillRect(0, 0, 256, 320);
+      // Brushed lines across the metal.
+      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+      for (let line = 0; line < 320; line += 3) ctx.fillRect(0, line, 256, 1);
+      // The seal: a ring in the badge's colour around an engraved star.
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.arc(128, 92, 46, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#4a3610";
+      ctx.beginPath();
+      for (let spike = 0; spike < 10; spike++) {
+        const radius = spike % 2 ? 12 : 28;
+        const angle = (spike / 10) * Math.PI * 2 - Math.PI / 2;
+        ctx.lineTo(128 + Math.cos(angle) * radius, 92 + Math.sin(angle) * radius);
+      }
+      ctx.fill();
+      // The award's name and year, engraved.
+      const award = wallAwards[index];
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.font = "700 21px Georgia, 'Times New Roman', serif";
+      const nameEnd = wrapText(ctx, award?.name ?? "", 128, 158, 212, 25, 4);
+      ctx.font = "700 18px Georgia, 'Times New Roman', serif";
+      ctx.fillText(award?.period ?? "", 128, Math.max(nameEnd + 8, 268), 212);
+      // A screw in each corner.
+      for (const [sx, sy] of [[16, 16], [240, 16], [16, 304], [240, 304]]) {
+        ctx.fillStyle = "#7a5a1c";
+        ctx.beginPath();
+        ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f3dfa0";
+        ctx.fillRect(sx - 5, sy - 1, 10, 2);
+      }
+    });
+    const plate = picture(group, [0.5, 0.64], [x, 4.0, WALL_Z + 0.072], certificate);
+    // Polished metal, so it catches the room's light.
+    (plate.material as MeshStandardMaterial).metalness = 0.75;
+    (plate.material as MeshStandardMaterial).roughness = 0.32;
+  });
+}
+
+// --- Scanning tunnelling microscope: the career path ---
+// Centre of the microscope's monitor, in the coordinates the microscope is built in.
+const STM_SCREEN: [number, number, number] = [5.0, 1.95, WALL_Z + 2.05];
+let stmTexture: CanvasTexture | null = null;
+let stmCtx: CanvasRenderingContext2D | null = null;
+let stmImage: HTMLCanvasElement | null = null;
+
+// The finished image: a surface of atoms in false colour, with the six career stops as a ring of
+// bright molecules and standing waves inside the ring, as in the career scan itself.
+function stmPicture() {
+  const image = document.createElement("canvas");
+  image.width = 512;
+  image.height = 300;
+  const ctx = image.getContext("2d")!;
+  ctx.fillStyle = "#2a1203";
+  ctx.fillRect(0, 0, 512, 300);
+  const blob = (x: number, y: number, radius: number, colour: string) => {
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    glow.addColorStop(0, colour);
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  };
+  // The lattice of surface atoms.
+  for (let row = 0; row < 26; row++) {
+    for (let col = 0; col < 40; col++) blob(col * 13.5 + (row % 2) * 6.75, row * 11.7 + 4, 7, "rgba(214, 120, 30, 0.55)");
+  }
+  // Standing waves inside the ring.
+  for (let ring = 1; ring <= 4; ring++) {
+    ctx.strokeStyle = `rgba(255, 190, 90, ${0.34 - ring * 0.06})`;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(256, 150, ring * 19, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // The six stops.
+  for (let stop = 0; stop < 6; stop++) {
+    const angle = (stop / 6) * Math.PI * 2 - Math.PI / 2;
+    const x = 256 + Math.cos(angle) * 104;
+    const y = 150 + Math.sin(angle) * 104;
+    blob(x, y, 30, "rgba(255, 244, 205, 1)");
+    blob(x, y, 15, "rgba(255, 255, 255, 1)");
+  }
+  return image;
+}
+
+// The monitor shows the image being built up line by line, then holds it for a moment.
+function drawStmScreen(elapsed: number) {
+  if (!stmCtx || !stmTexture) return;
+  stmImage ??= stmPicture();
+  const ctx = stmCtx;
+  ctx.fillStyle = "#0b0d0e";
+  ctx.fillRect(0, 0, 512, 340);
+  const done = Math.min(1, ((elapsed * 0.16) % 1.35) / 1);
+  const rows = Math.round(300 * done);
+  ctx.drawImage(stmImage, 0, 0, 512, rows, 0, 40, 512, rows);
+  if (done < 1) {
+    ctx.fillStyle = "#fff3c4";
+    ctx.fillRect(0, 40 + rows, 512, 2);
+  }
+  ctx.fillStyle = "#151a1c";
+  ctx.fillRect(0, 0, 512, 40);
+  ctx.fillStyle = "#3ddc97";
+  ctx.font = "600 20px 'Geist Mono', ui-monospace, Menlo, monospace";
+  ctx.textBaseline = "middle";
+  ctx.fillText(done < 1 ? `STM · scanning ${Math.round(done * 100)}%` : "STM · scan complete", 14, 21);
+  stmTexture.needsUpdate = true;
+}
+let sampleGlow: MeshBasicMaterial | null = null;
+{
+  const group = station("stm", "Career path", [4.1, 1.5, WALL_Z + 1.4], [2.5, 3.0, 1.7], 5.6);
+  // A heavy table on thick legs, the kind that keeps vibration away from the instrument.
+  box(group, [2.4, 0.22, 1.5], [4.4, 0.95, WALL_Z + 1.4], solid("#3c4346", { roughness: 0.35, metalness: 0.7 }));
+  for (const x of [3.45, 5.35]) for (const z of [0.85, 1.95]) tube(group, 0.12, 0.84, [x, 0.42, WALL_Z + z], solid("#2a2f31", { roughness: 0.5, metalness: 0.5 }));
+  // Main chamber with flanges, a load lock out to the side, and a cryostat on top.
+  tube(group, 0.52, 1.0, [4.3, 1.56, WALL_Z + 1.4], steel);
+  tube(group, 0.6, 0.07, [4.3, 2.08, WALL_Z + 1.4], steelDark);
+  tube(group, 0.6, 0.07, [4.3, 1.08, WALL_Z + 1.4], steelDark);
+  tube(group, 0.3, 0.75, [4.3, 2.5, WALL_Z + 1.4], steel);
+  tube(group, 0.36, 0.06, [4.3, 2.9, WALL_Z + 1.4], steelDark);
+  tube(group, 0.2, 0.8, [5.1, 1.56, WALL_Z + 1.4], steel, "x");
+  tube(group, 0.26, 0.06, [5.5, 1.56, WALL_Z + 1.4], steelDark, "x");
+  tube(group, 0.07, 0.5, [3.62, 1.78, WALL_Z + 1.4], steelDark, "x");
+  // Viewport on the front: through it, the sample glows.
+  const rim = new Mesh(new TorusGeometry(0.24, 0.045, 12, 40), steelDark);
+  rim.position.set(4.3, 1.56, WALL_Z + 1.93);
+  group.add(rim);
+  sampleGlow = new MeshBasicMaterial({ color: "#ff9a4a" });
+  tube(group, 0.21, 0.04, [4.3, 1.56, WALL_Z + 1.91], sampleGlow, "z");
+  // A monitor on an arm beside the chamber shows the image as it is scanned.
+  {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 340;
+    stmCtx = canvas.getContext("2d");
+    stmTexture = new CanvasTexture(canvas);
+    stmTexture.colorSpace = SRGBColorSpace;
+    stmTexture.anisotropy = 4;
+    const x = STM_SCREEN[0] + 0.3; // this group is shifted 0.3 to the left further down
+    tube(group, 0.03, 0.75, [x, 1.43, STM_SCREEN[2] - 0.1], dark);
+    box(group, [1.0, 0.68, 0.05], [x, STM_SCREEN[1], STM_SCREEN[2] - 0.03], dark);
+    picture(group, [0.92, 0.6], [x, STM_SCREEN[1], STM_SCREEN[2]], stmTexture, true);
+  }
+  // Controller box beside the chamber.
+  box(group, [0.5, 0.36, 0.5], [5.15, 1.24, WALL_Z + 1.85], solid("#151b1a"));
+  for (let light = 0; light < 3; light++) {
+    box(group, [0.05, 0.05, 0.02], [5.02 + light * 0.12, 1.3, WALL_Z + 2.11], new MeshBasicMaterial({ color: light === 1 ? "#ffb020" : ACCENT }));
+  }
+}
+
+// --- Door: contact ---
+// The microscope was laid out 0.3 to the right of where it now stands.
+stations[stations.length - 1].group.position.x = -0.3;
+// The door swings open on its right edge, and three scientists walk in from the lit corridor behind it.
+// Each one carries a sign for one way to get in touch.
+const DOOR_X = 6.9;
+const doorLeaf = new Group();
+{
+  // The door is the way out of the lab: using it goes back to the home page.
+  const group = station("door", "Exit", [DOOR_X, 1.6, WALL_Z + 0.1], [1.5, 3.2, 0.25], 5.6);
+  box(group, [1.4, 2.9, 0.06], [DOOR_X, 1.45, WALL_Z + 0.03], solid("#d5d9d7", { roughness: 0.5 }));
+  picture(group, [1.2, 2.75], [DOOR_X, 1.4, WALL_Z + 0.065], drawn(64, 128, (ctx) => {
+    const light = ctx.createLinearGradient(0, 0, 0, 128);
+    light.addColorStop(0, "#fff6dc");
+    light.addColorStop(1, "#c9b98f");
+    ctx.fillStyle = light;
+    ctx.fillRect(0, 0, 64, 128);
+  }), true);
+  // The leaf is built to the left of its hinge, so turning the group swings it into the room.
+  doorLeaf.position.set(DOOR_X + 0.6, 0, WALL_Z + 0.11);
+  box(doorLeaf, [1.2, 2.75, 0.06], [-0.6, 1.4, 0], solid("#55646b", { roughness: 0.55 }));
+  box(doorLeaf, [0.34, 0.7, 0.02], [-0.6, 2.05, 0.035], solid("#1b2a2e", { roughness: 0.08, metalness: 0.4 }));
+  tube(doorLeaf, 0.045, 0.12, [-1.05, 1.3, 0.06], steel, "z");
+  group.add(doorLeaf);
+  const sign = drawn(256, 72, (ctx) => {
+    ctx.fillStyle = "#0d2219";
+    ctx.fillRect(0, 0, 256, 72);
+    ctx.fillStyle = "#3ddc97";
+    ctx.font = "600 38px 'Geist Mono', ui-monospace, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("EXIT", 128, 38);
+  });
+  picture(group, [0.9, 0.25], [DOOR_X, 3.08, WALL_Z + 0.08], sign, true);
+}
+
+type Visitor = {
+  id: string;
+  group: Group;
+  hit: Mesh;
+  label: Sprite;
+  legs: Mesh[];
+  stand: Vector3;
+  delay: number;
+  arrived: number;
+  lift: number;
+  facing: number;
+};
+const visitors: Visitor[] = [];
+const CORRIDOR = new Vector3(DOOR_X, 0, WALL_Z - 1.3);
+const THRESHOLD = new Vector3(DOOR_X, 0, WALL_Z + 0.9);
+
+const HEAD_HEIGHT = 1.62;
+const WAIST = 0.92;
+const coatCloth = solid("#e9ece8", { roughness: 0.85 });
+const trouserCloth = solid("#262d33", { roughness: 0.9 });
+const shoeLeather = solid("#15181a", { roughness: 0.5 });
+const shirtCloth = solid("#3f5566", { roughness: 0.9 });
+
+// A scientist in a lab coat and glasses, 1.75 tall with ordinary adult proportions, facing +z.
+// Legs and arms hang from groups at the hip and shoulder so they swing from the joint, and the head
+// is its own group so it can tilt to look at things.
+function person(skin: string, hair: string, tintColour: string, carrying: boolean) {
+  const group = new Group();
+  const skinTone = solid(skin, { roughness: 0.65 });
+
+  // Legs bend at the hip and the knee, so the figure can walk and sit.
+  const knees: Group[] = [];
+  const legs = [-0.085, 0.085].map((x) => {
+    const hip = new Group();
+    hip.position.set(x, 0.88, 0);
+    const thigh = new Mesh(new CapsuleGeometry(0.066, 0.3, 6, 16), trouserCloth);
+    thigh.position.y = -0.2;
+    hip.add(thigh);
+    // The lower coat is split into a panel over each thigh that moves with the leg, as an open lab
+    // coat does. A single rigid skirt would let the legs swing out through it.
+    const panel = new Mesh(new CylinderGeometry(0.112, 0.128, 0.46, 20), coatCloth);
+    panel.scale.set(1, 1, 0.9);
+    panel.position.set(Math.sign(x) * 0.012, -0.17, 0);
+    hip.add(panel);
+    const knee = new Group();
+    knee.position.y = -0.42;
+    const shin = new Mesh(new CapsuleGeometry(0.056, 0.3, 6, 16), trouserCloth);
+    shin.position.y = -0.2;
+    knee.add(shin);
+    const shoe = new Mesh(new CapsuleGeometry(0.05, 0.14, 6, 12), shoeLeather);
+    shoe.rotation.x = Math.PI / 2;
+    shoe.position.set(0, -0.42, 0.05);
+    knee.add(shoe);
+    hip.add(knee);
+    knees.push(knee);
+    group.add(hip);
+    return hip;
+  });
+
+  // A band of coat around the hips joins the chest to the two leg panels.
+  const band = new Mesh(new CylinderGeometry(0.172, 0.2, 0.2, 28), coatCloth);
+  band.scale.z = 0.66;
+  band.position.y = 0.86;
+  group.add(band);
+
+  // Everything above the waist turns about the hips, so the figure can bend forward.
+  const upper = new Group();
+  upper.position.y = WAIST;
+  group.add(upper);
+  const chest = new Mesh(new CylinderGeometry(0.185, 0.17, 0.56, 28), coatCloth);
+  chest.scale.z = 0.6;
+  chest.position.y = 1.17 - WAIST;
+  upper.add(chest);
+  // Shirt and the line where the coat closes.
+  box(upper, [0.09, 0.16, 0.01], [0, 1.37 - WAIST, 0.106], shirtCloth);
+  box(upper, [0.006, 0.5, 0.006], [0, 1.1 - WAIST, 0.118], solid("#aeb4b0"));
+  const neck = new Mesh(new CylinderGeometry(0.045, 0.05, 0.1, 16), skinTone);
+  neck.position.y = 1.49 - WAIST;
+  upper.add(neck);
+
+  const elbows: Group[] = [];
+  const arms = [-1, 1].map((side) => {
+    const shoulder = new Group();
+    shoulder.position.set(side * 0.225, 1.4 - WAIST, 0);
+    shoulder.add(new Mesh(new SphereGeometry(0.062, 16, 12), coatCloth));
+    const upperArm = new Mesh(new CapsuleGeometry(0.047, 0.22, 6, 12), coatCloth);
+    upperArm.position.y = -0.15;
+    shoulder.add(upperArm);
+    const elbow = new Group();
+    elbow.position.y = -0.3;
+    const fore = new Mesh(new CapsuleGeometry(0.042, 0.2, 6, 12), coatCloth);
+    fore.position.y = -0.13;
+    elbow.add(fore);
+    const hand = new Mesh(new SphereGeometry(0.043, 14, 10), skinTone);
+    hand.scale.set(0.8, 1.15, 1);
+    hand.position.y = -0.29;
+    elbow.add(hand);
+    shoulder.add(elbow);
+    elbows.push(elbow);
+    // Holding a sign: upper arms forward, forearms level. Otherwise the arms hang with a slight bend.
+    shoulder.rotation.x = carrying ? -0.55 : 0;
+    shoulder.rotation.z = side * (carrying ? 0.12 : 0.07);
+    elbow.rotation.x = carrying ? -1.0 : -0.12;
+    upper.add(shoulder);
+    return shoulder;
+  });
+
+  const head = new Group();
+  head.position.set(0, HEAD_HEIGHT - WAIST, 0);
+  upper.add(head);
+  const skull = new Mesh(new SphereGeometry(0.112, 28, 20), skinTone);
+  skull.scale.set(0.88, 1.1, 0.98);
+  head.add(skull);
+  const top = new Mesh(new SphereGeometry(0.118, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), solid(hair, { roughness: 1 }));
+  top.scale.set(0.9, 1.08, 1);
+  top.position.set(0, 0.012, -0.012);
+  head.add(top);
+  for (const x of [-0.1, 0.1]) {
+    const ear = new Mesh(new SphereGeometry(0.022, 10, 8), skinTone);
+    ear.position.set(x, 0, 0);
+    head.add(ear);
+  }
+  // Safety glasses: a thin frame and two lightly tinted lenses.
+  box(head, [0.2, 0.012, 0.012], [0, 0.04, 0.1], new MeshBasicMaterial({ color: "#1a2220" }));
+  for (const x of [-0.045, 0.045]) {
+    box(head, [0.07, 0.042, 0.008], [x, 0.02, 0.104], new MeshStandardMaterial({ color: tintColour, transparent: true, opacity: 0.55, roughness: 0.1 }));
+  }
+  return { group, legs, knees, arms, elbows, upper, head };
+}
+
+function visitor(id: string, name: string, glyph: string, stand: [number, number], skin: string, hair: string, tintColour: string, delay: number) {
+  const { group, legs } = person(skin, hair, tintColour, true);
+  // The sign.
+  const card = drawn(256, 200, (ctx) => {
+    ctx.fillStyle = "#f7f6f0";
+    ctx.fillRect(0, 0, 256, 200);
+    ctx.fillStyle = tintColour;
+    ctx.fillRect(0, 0, 256, 14);
+    ctx.fillStyle = "#1b1f1d";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "700 84px 'Geist', system-ui, sans-serif";
+    ctx.fillText(glyph, 128, 92);
+    ctx.font = "600 34px 'Geist Mono', ui-monospace, Menlo, monospace";
+    ctx.fillText(name.toUpperCase(), 128, 166);
+  });
+  box(group, [0.5, 0.4, 0.02], [0, 1.16, 0.4], solid("#3b2a1c"));
+  picture(group, [0.46, 0.36], [0, 1.16, 0.412], card);
+  group.position.copy(CORRIDOR);
+  root.add(group);
+
+  const hit = new Mesh(new BoxGeometry(0.8, 2.0, 0.9), new MeshBasicMaterial());
+  hit.visible = false;
+  hit.userData.contact = id;
+  root.add(hit);
+
+  const label = makeLabel(name);
+  label.scale.multiplyScalar(0.76);
+  (label.material as SpriteMaterial).opacity = 0;
+  root.add(label);
+
+  visitors.push({ id, group, hit, label, legs, stand: new Vector3(stand[0], 0, stand[1]), delay, arrived: 0, lift: 0, facing: 0 });
+}
+visitor("email", "Email", "@", [DOOR_X - 1.15, WALL_Z + 2.0], "#8d5a3b", "#1c1512", "#3ddc97", 0);
+visitor("linkedin", "LinkedIn", "in", [DOOR_X - 0.15, WALL_Z + 2.35], "#e2b48f", "#6b4423", "#4db8ff", 0.55);
+visitor("github", "GitHub", "</>", [DOOR_X + 0.85, WALL_Z + 2.0], "#c08a5e", "#2b2b2b", "#ffb020", 1.1);
+
+// ----- The resident scientist -----
+// One scientist stays in the room. When an object is picked they walk over, look at it, and then it opens.
+// Each spot is where they stand, a little to one side so the object stays in view.
+const VIEWING_SPOTS: Record<string, [number, number]> = {
+  posters: [-5.6, WALL_Z + 1.6],
+  papers: [-6.3, WALL_Z + 2.45],
+  whiteboard: [-1.75, WALL_Z + 1.35],
+  computer: [1.75, WALL_Z + 2.6],
+  awards: [0.7, WALL_Z + 1.5],
+  stm: [5.15, WALL_Z + 2.85],
+};
+// Furniture that belongs to an object is noted in the same back-wall coordinates the object is built
+// in, and moved to its wall along with it further down.
+const benchBlocks: [string, number, number, number, number][] = [
+  ["papers", -6.85, -4.35, WALL_Z, WALL_Z + 1.85],
+  ["computer", -0.95, 2.35, WALL_Z, WALL_Z + 2.3],
+  ["stm", 2.85, 5.35, WALL_Z, WALL_Z + 2.2],
+];
+VIEWING_SPOTS.whiteboard = [-2.5, WALL_Z + 1.7];
+
+// --- Two benches that are physics games. They are built here and stand against the front wall. ---
+const ISLAND_Z = WALL_Z + 0.85;
+{
+  // Optical table: a laser, mirrors on posts and a detector, with the beam drawn between them.
+  const group = station("laser", "Laser table · game", [-4.6, 1.15, ISLAND_Z], [2.7, 1.5, 1.4], 4.8);
+  const top = new MeshStandardMaterial({
+    map: surface("#2c3134", 0.06, [10, 5], (ctx, size) => {
+      ctx.fillStyle = "#0a0c0d";
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    }),
+    roughness: 0.4,
+    metalness: 0.7,
+  });
+  box(group, [2.6, 0.14, 1.3], [-4.6, 0.98, ISLAND_Z], top);
+  for (const x of [-5.75, -3.45]) for (const z of [-0.5, 0.5]) box(group, [0.1, 0.91, 0.1], [x, 0.455, ISLAND_Z + z], frame);
+  box(group, [2.3, 0.06, 0.06], [-4.6, 0.25, ISLAND_Z - 0.5], frame);
+  box(group, [2.3, 0.06, 0.06], [-4.6, 0.25, ISLAND_Z + 0.5], frame);
+  // The laser head.
+  box(group, [0.5, 0.16, 0.18], [-5.45, 1.17, ISLAND_Z + 0.3], dark);
+  box(group, [0.02, 0.05, 0.05], [-5.19, 1.17, ISLAND_Z + 0.3], new MeshBasicMaterial({ color: "#ff4338" }));
+  // Mirrors on posts, and the beam path between them: [x, z] on the table.
+  const beamPath: [number, number][] = [[-5.2, 0.3], [-3.8, 0.3], [-3.8, -0.35], [-5.0, -0.35], [-5.0, 0.0], [-4.35, 0.0]];
+  beamPath.slice(1, -1).forEach(([x, z], index) => {
+    tube(group, 0.025, 0.14, [x, 1.12, ISLAND_Z + z], steel);
+    const mirror = box(group, [0.2, 0.16, 0.02], [x, 1.2, ISLAND_Z + z], solid("#dfeef5", { roughness: 0.05, metalness: 1 }));
+    mirror.rotation.y = (index % 2 === 0 ? 1 : -1) * (Math.PI / 4);
+  });
+  const beamGlow = new MeshBasicMaterial({ color: "#ff4338" });
+  for (let leg = 0; leg < beamPath.length - 1; leg++) {
+    const [fromX, fromZ] = beamPath[leg];
+    const [toX, toZ] = beamPath[leg + 1];
+    const along = fromZ === toZ ? "x" : "z";
+    const length = Math.abs(along === "x" ? toX - fromX : toZ - fromZ);
+    tube(group, 0.008, length, [(fromX + toX) / 2, 1.2, ISLAND_Z + (fromZ + toZ) / 2], beamGlow, along);
+  }
+  // The detector the beam ends on.
+  box(group, [0.14, 0.2, 0.2], [-4.27, 1.17, ISLAND_Z], dark);
+  tube(group, 0.05, 0.02, [-4.345, 1.2, ISLAND_Z], solid("#3b4a52", { roughness: 0.1, metalness: 0.8 }), "x");
+  benchBlocks.push(["laser", -5.95, -3.25, WALL_Z, ISLAND_Z + 0.7]);
+  VIEWING_SPOTS.laser = [-4.6, ISLAND_Z + 1.15];
+}
+let scopeTexture: CanvasTexture | null = null;
+let scopeCtx: CanvasRenderingContext2D | null = null;
+{
+  // Electronics bench: an oscilloscope with a live trace, a signal generator and a coil of cable.
+  const group = station("scope", "Oscilloscope · game", [4.4, 1.15, ISLAND_Z], [2.5, 1.5, 1.3], 4.6);
+  box(group, [2.4, 0.08, 1.1], [4.4, 1.0, ISLAND_Z], wood);
+  for (const x of [3.3, 5.5]) for (const z of [-0.45, 0.45]) box(group, [0.07, 0.96, 0.07], [x, 0.48, ISLAND_Z + z], frame);
+  box(group, [2.2, 0.05, 0.9], [4.4, 0.3, ISLAND_Z], solid("#d9dddb", { roughness: 0.6 }));
+  // The oscilloscope, facing the camera.
+  box(group, [0.95, 0.6, 0.5], [4.0, 1.34, ISLAND_Z - 0.1], solid("#cfd3d1", { roughness: 0.5 }));
+  box(group, [0.97, 0.62, 0.03], [4.0, 1.34, ISLAND_Z + 0.15], solid("#2b3134", { roughness: 0.5 }));
+  const canvas = document.createElement("canvas");
+  canvas.width = 384;
+  canvas.height = 256;
+  scopeCtx = canvas.getContext("2d");
+  scopeTexture = new CanvasTexture(canvas);
+  scopeTexture.colorSpace = SRGBColorSpace;
+  picture(group, [0.56, 0.42], [3.84, 1.36, ISLAND_Z + 0.167], scopeTexture, true);
+  for (let knob = 0; knob < 6; knob++) {
+    tube(group, 0.035, 0.04, [4.24 + (knob % 2) * 0.13, 1.5 - Math.floor(knob / 2) * 0.15, ISLAND_Z + 0.18], dark, "z");
+  }
+  // The signal generator beside it.
+  box(group, [0.7, 0.26, 0.45], [5.0, 1.17, ISLAND_Z - 0.1], solid("#3a4246", { roughness: 0.5 }));
+  box(group, [0.3, 0.1, 0.01], [4.85, 1.2, ISLAND_Z + 0.13], new MeshBasicMaterial({ color: "#123a2a" }));
+  for (const x of [5.1, 5.24]) tube(group, 0.03, 0.04, [x, 1.2, ISLAND_Z + 0.14], dark, "z");
+  const cable = new Mesh(new TorusGeometry(0.14, 0.016, 8, 28), solid("#15181a", { roughness: 0.7 }));
+  cable.rotation.x = Math.PI / 2;
+  cable.position.set(4.75, 1.06, ISLAND_Z + 0.36);
+  group.add(cable);
+  benchBlocks.push(["scope", 3.15, 5.65, WALL_Z, ISLAND_Z + 0.6]);
+  VIEWING_SPOTS.scope = [4.4, ISLAND_Z + 1.1];
+}
+// The trace on the oscilloscope in the room: a sine wave that drifts across the screen.
+function drawScope(elapsed: number) {
+  if (!scopeCtx || !scopeTexture) return;
+  const ctx = scopeCtx;
+  ctx.fillStyle = "#03110b";
+  ctx.fillRect(0, 0, 384, 256);
+  ctx.strokeStyle = "rgba(61, 220, 151, 0.22)";
+  ctx.lineWidth = 1;
+  for (let line = 1; line < 8; line++) {
+    ctx.beginPath();
+    ctx.moveTo(line * 48, 0);
+    ctx.lineTo(line * 48, 256);
+    ctx.moveTo(0, line * 32);
+    ctx.lineTo(384, line * 32);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "#3ddc97";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  for (let x = 0; x <= 384; x += 4) {
+    const y = 128 - 78 * Math.sin(x * 0.045 + elapsed * 3);
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  scopeTexture.needsUpdate = true;
+}
+drawScope(0);
+// Start on the finished image, which is also what stays up when motion is reduced.
+drawStmScreen(6.5);
+// At two objects the scientist does more than look: they sit at the computer, and pick a paper up
+// off the table. They stand square to the wall for these.
+// They stand between the desk and the chair, then sit back onto the seat.
+const SIT_BACK = 0.36;
+VIEWING_SPOTS.computer = [CHAIR_X, CHAIR_Z - SIT_BACK];
+// To reach that gap without walking through the chair, they come in from its left side, and leave the same way.
+const APPROACH: Record<string, [number, number]> = { computer: [CHAIR_X - 0.62, CHAIR_Z - SIT_BACK] };
+benchBlocks.push(["computer", CHAIR_X - 0.26, CHAIR_X + 0.26, CHAIR_Z - 0.25, CHAIR_Z + 0.3]);
+
+// At the microscope they stand at its monitor, a little to one side so the image stays in view.
+VIEWING_SPOTS.stm = [STM_SCREEN[0] + 0.42, WALL_Z + 2.95];
+VIEWING_SPOTS.papers = [-5.55, WALL_Z + 2.12];
+const ACTIONS: Record<string, { kind: "sit" | "peer" | "pick" | "call"; seconds: number }> = {
+  phone: { kind: "call", seconds: 0.9 },
+  computer: { kind: "sit", seconds: 0.9 },
+  papers: { kind: "pick", seconds: 1.8 },
+};
+// --- Atomic force microscope: the things done for fun ---
+{
+  const AFM_X = 50;
+  const group = station("afm", "AFM · for fun", [AFM_X, 1.2, WALL_Z + 0.8], [2.3, 1.7, 1.4], 4.6);
+  // A heavy bench, with the microscope on a granite slab to keep it still.
+  box(group, [2.2, 0.1, 1.2], [AFM_X, 1.0, WALL_Z + 0.8], wood);
+  for (const x of [-1.0, 1.0]) for (const z of [0.3, 1.3]) box(group, [0.08, 0.95, 0.08], [AFM_X + x, 0.475, WALL_Z + z], frame);
+  box(group, [0.9, 0.12, 0.8], [AFM_X - 0.45, 1.11, WALL_Z + 0.8], solid("#3a3d40", { roughness: 0.25, metalness: 0.2 }));
+  // The scanner head on two pillars, bridging the sample stage.
+  for (const x of [-0.3, 0.3]) box(group, [0.12, 0.34, 0.3], [AFM_X - 0.45 + x, 1.34, WALL_Z + 0.75], steelDark);
+  box(group, [0.78, 0.2, 0.42], [AFM_X - 0.45, 1.6, WALL_Z + 0.78], solid("#e3e6e4", { roughness: 0.4 }));
+  box(group, [0.3, 0.02, 0.02], [AFM_X - 0.45, 1.56, WALL_Z + 0.995], new MeshBasicMaterial({ color: "#4db8ff" }));
+  // The optical microscope tube on top, used to line the cantilever up.
+  tube(group, 0.07, 0.42, [AFM_X - 0.45, 1.9, WALL_Z + 0.78], dark);
+  tube(group, 0.09, 0.06, [AFM_X - 0.45, 2.13, WALL_Z + 0.78], steel);
+  // The sample: a gold disc on the stage, with the cantilever's laser spot on it.
+  tube(group, 0.16, 0.03, [AFM_X - 0.45, 1.185, WALL_Z + 0.8], solid("#d9b45a", { roughness: 0.3, metalness: 0.9 }));
+  tube(group, 0.012, 0.3, [AFM_X - 0.45, 1.35, WALL_Z + 0.8], new MeshBasicMaterial({ color: "#ff4338" }));
+  // The monitor: a height image in the blue-to-gold colours AFM software uses.
+  const image = drawn(384, 256, (ctx) => {
+    ctx.fillStyle = "#06121f";
+    ctx.fillRect(0, 0, 384, 256);
+    for (let row = 0; row < 64; row++) {
+      for (let col = 0; col < 96; col++) {
+        const height =
+          Math.sin(col * 0.21 + row * 0.07) * 0.5 + Math.sin(row * 0.33 - col * 0.05) * 0.35 + Math.sin((col + row) * 0.6) * 0.15;
+        const level = (height + 1) / 2;
+        ctx.fillStyle = `rgb(${Math.round(20 + 235 * level)}, ${Math.round(60 + 150 * level)}, ${Math.round(140 - 90 * level)})`;
+        ctx.fillRect(col * 4, 24 + row * 3.625, 4, 4);
+      }
+    }
+    ctx.fillStyle = "#0d1a26";
+    ctx.fillRect(0, 0, 384, 24);
+    ctx.fillStyle = "#4db8ff";
+    ctx.font = "600 15px 'Geist Mono', ui-monospace, Menlo, monospace";
+    ctx.textBaseline = "middle";
+    ctx.fillText("AFM · height · tapping mode", 10, 13);
+  });
+  tube(group, 0.03, 0.5, [AFM_X + 0.55, 1.3, WALL_Z + 0.6], dark);
+  box(group, [0.86, 0.6, 0.05], [AFM_X + 0.55, 1.72, WALL_Z + 0.62], dark);
+  picture(group, [0.8, 0.53], [AFM_X + 0.55, 1.72, WALL_Z + 0.65], image, true);
+  box(group, [0.5, 0.03, 0.2], [AFM_X + 0.55, 1.065, WALL_Z + 1.15], dark);
+  benchBlocks.push(["afm", AFM_X - 1.15, AFM_X + 1.15, WALL_Z, WALL_Z + 1.45]);
+  VIEWING_SPOTS.afm = [AFM_X + 0.1, WALL_Z + 2.1];
+}
+
+// --- Two free-standing benches in the middle of the room, each another physics game ---
+let pendulumArm: Group | null = null;
+{
+  // A pendulum on a tall stand.
+  const X = 60;
+  const group = station("pendulum", "Pendulum · game", [X, 1.25, WALL_Z + 0.7], [1.9, 2.4, 1.2], 4.8);
+  box(group, [1.8, 0.1, 1.1], [X, 1.0, WALL_Z + 0.7], wood);
+  for (const x of [-0.8, 0.8]) for (const z of [0.25, 1.15]) box(group, [0.08, 0.95, 0.08], [X + x, 0.475, WALL_Z + z], frame);
+  box(group, [0.5, 0.04, 0.4], [X, 1.07, WALL_Z + 0.7], steelDark);
+  tube(group, 0.025, 1.35, [X - 0.2, 1.76, WALL_Z + 0.7], steel);
+  tube(group, 0.02, 0.5, [X + 0.03, 2.42, WALL_Z + 0.7], steel, "x");
+  pendulumArm = new Group();
+  pendulumArm.position.set(X + 0.24, 2.42, WALL_Z + 0.7);
+  tube(pendulumArm, 0.006, 0.95, [0, -0.475, 0], dark);
+  const bob = new Mesh(new SphereGeometry(0.09, 24, 16), solid("#d9b45a", { roughness: 0.2, metalness: 1 }));
+  bob.position.y = -0.98;
+  pendulumArm.add(bob);
+  group.add(pendulumArm);
+  // A ruler behind it to read the swing against.
+  box(group, [0.9, 0.06, 0.01], [X + 0.24, 1.3, WALL_Z + 0.45], solid("#e9e2c0", { roughness: 0.8 }));
+  benchBlocks.push(["pendulum", X - 0.95, X + 0.95, WALL_Z + 0.1, WALL_Z + 1.3]);
+  VIEWING_SPOTS.pendulum = [X - 0.5, WALL_Z + 2.0];
+}
+{
+  // An electron beam tube between two coils: the coils' magnetic field bends the beam.
+  const X = 70;
+  const group = station("beam", "Beam & magnet · game", [X, 1.25, WALL_Z + 0.7], [1.9, 1.7, 1.2], 4.4);
+  box(group, [1.8, 0.1, 1.1], [X, 1.0, WALL_Z + 0.7], wood);
+  for (const x of [-0.8, 0.8]) for (const z of [0.25, 1.15]) box(group, [0.08, 0.95, 0.08], [X + x, 0.475, WALL_Z + z], frame);
+  const copper = solid("#b87333", { roughness: 0.35, metalness: 0.9 });
+  for (const z of [0.42, 0.98]) {
+    const coil = new Mesh(new TorusGeometry(0.36, 0.045, 12, 40), copper);
+    coil.position.set(X, 1.5, WALL_Z + z);
+    group.add(coil);
+    box(group, [0.1, 0.12, 0.08], [X, 1.1, WALL_Z + z], dark);
+  }
+  // The glass bulb between them, with the beam curving inside.
+  const glass = new MeshStandardMaterial({ color: "#cfe9f4", transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1 });
+  const bulb = new Mesh(new SphereGeometry(0.27, 28, 20), glass);
+  bulb.position.set(X, 1.5, WALL_Z + 0.7);
+  bulb.userData.noShadow = true;
+  group.add(bulb);
+  const ring = new Mesh(new TorusGeometry(0.15, 0.008, 8, 40), new MeshBasicMaterial({ color: "#7df9c6" }));
+  ring.position.set(X, 1.52, WALL_Z + 0.7);
+  ring.rotation.y = Math.PI / 2;
+  group.add(ring);
+  box(group, [0.4, 0.22, 0.3], [X - 0.6, 1.16, WALL_Z + 0.75], solid("#3a4246", { roughness: 0.5 }));
+  tube(group, 0.03, 0.04, [X - 0.6, 1.2, WALL_Z + 0.92], dark, "z");
+  benchBlocks.push(["beam", X - 0.95, X + 0.95, WALL_Z + 0.1, WALL_Z + 1.3]);
+  VIEWING_SPOTS.beam = [X + 0.45, WALL_Z + 2.0];
+}
+
+// --- Wall phone: contact ---
+// A phone on the wall to the right of the computer. The scientist lifts the handset to make contact.
+let wallHandset: Mesh | null = null;
+const handsetShape = () => {
+  const handset = new Group();
+  const plastic = solid("#1c2023", { roughness: 0.4 });
+  box(handset, [0.07, 0.3, 0.05], [0, 0, 0], plastic);
+  box(handset, [0.085, 0.085, 0.075], [0, 0.125, 0.012], plastic);
+  box(handset, [0.085, 0.085, 0.075], [0, -0.125, 0.012], plastic);
+  return handset;
+};
+{
+  const X = 90;
+  const group = station("phone", "Contact", [X, 1.55, WALL_Z + 0.12], [0.9, 1.1, 0.3], 3.6);
+  VIEWING_SPOTS.phone = [X - 0.15, WALL_Z + 1.15];
+  box(group, [0.34, 0.5, 0.07], [X, 1.55, WALL_Z + 0.035], solid("#e3e6e4", { roughness: 0.4 }));
+  // Keypad and a small lit display.
+  picture(group, [0.2, 0.24], [X + 0.03, 1.47, WALL_Z + 0.072], drawn(160, 192, (ctx) => {
+    ctx.fillStyle = "#cfd4d2";
+    ctx.fillRect(0, 0, 160, 192);
+    ctx.fillStyle = "#3a4246";
+    for (let key = 0; key < 12; key++) {
+      ctx.beginPath();
+      ctx.roundRect(14 + (key % 3) * 46, 12 + Math.floor(key / 3) * 44, 38, 34, 7);
+      ctx.fill();
+    }
+  }));
+  box(group, [0.2, 0.06, 0.012], [X + 0.03, 1.68, WALL_Z + 0.076], new MeshBasicMaterial({ color: "#3ddc97" }));
+  // The handset on its cradle, and the coiled cord hanging below.
+  const onCradle = handsetShape();
+  onCradle.position.set(X - 0.12, 1.55, WALL_Z + 0.1);
+  group.add(onCradle);
+  wallHandset = onCradle as unknown as Mesh;
+  for (let loop = 0; loop < 6; loop++) {
+    const coil = new Mesh(new TorusGeometry(0.022, 0.006, 6, 14), solid("#1c2023", { roughness: 0.6 }));
+    coil.position.set(X - 0.12 + Math.sin(loop * 0.9) * 0.012, 1.34 - loop * 0.04, WALL_Z + 0.09);
+    coil.rotation.x = Math.PI / 2;
+    group.add(coil);
+  }
+  // A small "contact" sign above it.
+  picture(group, [0.5, 0.14], [X, 1.95, WALL_Z + 0.02], drawn(250, 70, (ctx) => {
+    ctx.fillStyle = "#0d2219";
+    ctx.fillRect(0, 0, 250, 70);
+    ctx.fillStyle = "#3ddc97";
+    ctx.font = "600 32px 'Geist Mono', ui-monospace, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SAY HELLO", 125, 37);
+  }), true);
+}
+
+// --- Lanyard rack: certifications as ID badges ---
+// A rail of hooks on the wall. Each certification held is a badge on a lanyard. Each one still being
+// worked toward is an empty hook. The list is the site's own certifications file, read when the room loads.
+{
+  const X = 80;
+  const group = station("badges", "Certifications", [X, 1.5, WALL_Z + 0.12], [2.2, 1.3, 0.25], 4.2);
+  VIEWING_SPOTS.badges = [X, WALL_Z + 1.5];
+  box(group, [2.1, 0.09, 0.03], [X, 2.0, WALL_Z + 0.015], solid("#5c391f", { roughness: 0.45 }));
+  const strapTints = ["#1f8f63", "#2f6fb0", "#b0572f", "#7a4fb0"];
+  const hang = (held: { name: string; image?: string }[], waiting: number) => {
+    const total = Math.max(1, held.length + waiting);
+    const gap = Math.min(0.3, 1.9 / total);
+    for (let hook = 0; hook < total; hook++) {
+      const x = X - ((total - 1) * gap) / 2 + hook * gap;
+      // The hook: a peg sticking out of the rail.
+      tube(group, 0.014, 0.09, [x, 2.0, WALL_Z + 0.07], steel, "z");
+      if (hook >= held.length) continue;
+      // The lanyard: two straps down to a clip, then the badge.
+      const strap = solid(strapTints[hook % strapTints.length], { roughness: 0.9 });
+      for (const side of [-1, 1]) {
+        const half = box(group, [0.016, 0.36, 0.006], [x + side * 0.03, 1.82, WALL_Z + 0.1], strap);
+        half.rotation.z = side * 0.17;
+      }
+      box(group, [0.03, 0.035, 0.012], [x, 1.635, WALL_Z + 0.1], steelDark);
+      const cert = held[hook];
+      const canvas = document.createElement("canvas");
+      canvas.width = 200;
+      canvas.height = 280;
+      const ctx = canvas.getContext("2d")!;
+      const texture = new CanvasTexture(canvas);
+      texture.colorSpace = SRGBColorSpace;
+      const draw = (emblem?: HTMLImageElement) => {
+        ctx.fillStyle = "#fbfbf7";
+        ctx.fillRect(0, 0, 200, 280);
+        ctx.fillStyle = strapTints[hook % strapTints.length];
+        ctx.fillRect(0, 0, 200, 40);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "700 20px 'Geist Mono', ui-monospace, Menlo, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("CERTIFIED", 100, 21);
+        if (emblem) ctx.drawImage(emblem, 40, 52, 120, 120);
+        ctx.fillStyle = "#1c2421";
+        ctx.font = "700 17px 'Geist', system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        wrapText(ctx, cert.name, 14, 184, 172, 21, 4);
+        texture.needsUpdate = true;
+      };
+      draw();
+      if (cert.image) {
+        const emblem = new Image();
+        emblem.onload = () => draw(emblem);
+        emblem.src = `/images/${cert.image}`;
+      }
+      const card = picture(group, [0.2, 0.28], [x, 1.47, WALL_Z + 0.105], texture);
+      card.castShadow = true;
+      box(group, [0.21, 0.29, 0.006], [x, 1.47, WALL_Z + 0.1], solid("#dfe3e1", { roughness: 0.4 }));
+    }
+  };
+  fetch("/images/certs.json")
+    .then((response) => response.json())
+    .then((data) => hang(data.have ?? [], (data.next?.length ?? 0) + (data.want?.length ?? 0)))
+    // Without the list the rack is simply shown with bare hooks.
+    .catch(() => hang([], 6));
+}
+
+// --- The shelf, the gas cylinders and the fridge ---
+// These were built with the room, as scenery. Each gets a click box, outline and label here, laid out
+// against the back wall like every other object, then moved onto the scenery it belongs to below.
+station("shelf", "Resume & CV", [20, 1.2, WALL_Z + 0.3], [2.4, 2.4, 0.6], 5.2);
+VIEWING_SPOTS.shelf = [20, WALL_Z + 1.5];
+station("gas", "Gas laws · game", [30, 0.85, WALL_Z + 0.3], [1.3, 1.7, 0.55], 4.2);
+VIEWING_SPOTS.gas = [30, WALL_Z + 1.45];
+station("fridge", "About me", [40, 1.0, WALL_Z + 0.42], [0.9, 2.0, 0.85], 4.6);
+VIEWING_SPOTS.fridge = [40, WALL_Z + 1.75];
+
+// ----- Where each object stands -----
+// Every object above is built against the back wall. Here each one is moved to its wall: "from" is its
+// x position as built, "to" is the point on the wall it goes to, and "turn" faces it into the room.
+const PLACES: Record<string, { from: number; to: [number, number]; turn: number }> = {
+  // No object sits above or in front of another, so the scientist can walk right up to each one.
+  whiteboard: { from: -2.5, to: [-6.6, WALL_Z], turn: 0 },
+  awards: { from: 0.7, to: [-2.9, WALL_Z], turn: 0 },
+  // The phone is on the back wall between the computer desk and the door.
+  phone: { from: 90, to: [4.55, WALL_Z], turn: 0 },
+  // The lanyard rack hangs on the right wall, just past the gas cylinders.
+  badges: { from: 80, to: [SIDE_X, 0.15], turn: -Math.PI / 2 },
+  computer: { from: 0.7, to: [1.7, WALL_Z], turn: 0 },
+  posters: { from: -5.6, to: [-SIDE_X, 0.2], turn: Math.PI / 2 },
+  papers: { from: -5.6, to: [-SIDE_X, 3.9], turn: Math.PI / 2 },
+  stm: { from: 4.1, to: [SIDE_X, 2.9], turn: -Math.PI / 2 },
+  shelf: { from: 20, to: [-SIDE_X, FRONT_Z - 1.6], turn: Math.PI / 2 },
+  gas: { from: 30, to: [SIDE_X, WALL_Z + 0.92], turn: -Math.PI / 2 },
+  fridge: { from: 40, to: [SIDE_X, FRONT_Z - 0.9], turn: -Math.PI / 2 },
+  afm: { from: 50, to: [0, FRONT_Z], turn: Math.PI },
+  // The two in the middle face the back wall, so they are worked from the side nearer the front.
+  pendulum: { from: 60, to: [-3.1, 1.7], turn: 0 },
+  beam: { from: 70, to: [3.1, 1.7], turn: 0 },
+  laser: { from: -4.6, to: [-4.6, FRONT_Z], turn: Math.PI },
+  scope: { from: 4.4, to: [4.6, FRONT_Z], turn: Math.PI },
+};
+// A floor point given in an object's back-wall coordinates, moved to where the object now stands.
+function moved(id: string, x: number, z: number): [number, number] {
+  const spot = PLACES[id];
+  if (!spot) return [x, z];
+  const along = x - spot.from;
+  const out = z - WALL_Z;
+  const cos = Math.cos(spot.turn);
+  const sin = Math.sin(spot.turn);
+  return [spot.to[0] + along * cos + out * sin, spot.to[1] - along * sin + out * cos];
+}
+for (const entry of stations) {
+  const spot = PLACES[entry.id];
+  if (!spot) continue;
+  entry.turn = spot.turn;
+  entry.place.rotation.y = spot.turn;
+  const origin = moved(entry.id, 0, 0);
+  entry.place.position.set(origin[0], 0, origin[1]);
+  const centre = moved(entry.id, entry.centre.x, entry.centre.z);
+  entry.centre.set(centre[0], entry.centre.y, centre[1]);
+}
+// The plaques were built high up, above the desk. On their own stretch of wall they hang at eye level.
+{
+  const awards = stations.find((entry) => entry.id === "awards")!;
+  awards.place.position.y = -1.75;
+  awards.centre.y -= 1.75;
+}
+// At the door they stand facing it, just clear of the leaf as it swings open.
+VIEWING_SPOTS.door = [DOOR_X - 0.1, WALL_Z + 1.9];
+for (const id of Object.keys(VIEWING_SPOTS)) VIEWING_SPOTS[id] = moved(id, ...VIEWING_SPOTS[id]);
+// Every object must have exactly one spot the scientist uses it from, however they got there:
+// a click, the E key, the list or the tour. A missing one is a mistake in this file.
+for (const entry of stations) {
+  if (!VIEWING_SPOTS[entry.id]) console.warn(`Lab: "${entry.id}" has no spot for the scientist to stand at.`);
+}
+// Where the scientist looks at an object, when that is not its centre.
+const LOOK_AT: Record<string, Vector3> = {};
+{
+  const [x, z] = moved("stm", STM_SCREEN[0], STM_SCREEN[2]);
+  LOOK_AT.stm = new Vector3(x, STM_SCREEN[1], z);
+}
+// At the door they watch the doorway the visitors come through.
+LOOK_AT.door = new Vector3(DOOR_X, 1.5, WALL_Z);
+for (const id of Object.keys(APPROACH)) APPROACH[id] = moved(id, ...APPROACH[id]);
+for (const [id, minX, maxX, minZ, maxZ] of benchBlocks) {
+  const [ax, az] = moved(id, minX, minZ);
+  const [bx, bz] = moved(id, maxX, maxZ);
+  blocks(Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz));
+}
+stations.find((entry) => entry.id === "computer")!.group.add(monitorGlow);
+stations.find((entry) => entry.id === "stm")!.group.add(sampleLight);
+// The middle of the room, clear of everything against the walls. Walks that cannot go straight cross it.
+const CLEAR = { minX: -SIDE_X + 3.4, maxX: SIDE_X - 3.4, minZ: WALL_Z + 3.4, maxZ: FRONT_Z - 3.4 };
+
+for (const [id, aimY, distance] of [["posters", 1.9, 5.6], ["whiteboard", 1.9, 5.6], ["awards", 1.7, 5.6]] as const) {
+  const entry = stations.find((item) => item.id === id)!;
+  entry.aim = new Vector3(entry.centre.x, aimY, entry.centre.z);
+  entry.distance = distance;
+}
+// The benches against the back wall.
+// Standing here counts as being at the door.
+const DOOR_SPOT: [number, number] = [DOOR_X - 0.2, WALL_Z + 1.3];
+const BODY = 0.3; // how much room the scientist takes up
+const REACH = 1.4; // how close they must be to an object to use it
+const HOME = new Vector3(0.2, 0, WALL_Z + 6.6);
+const WALK_SPEED = 4.2; // floor units a second
+const LOOK_SECONDS = 0.75; // how long they look before the object opens
+const resident = person("#b97d55", "#3a2a1e", "#3ddc97", false);
+// A name tag on the coat.
+picture(resident.upper, [0.13, 0.055], [0.085, 1.3 - WAIST, 0.118], drawn(208, 88, (ctx) => {
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, 208, 88);
+  ctx.fillStyle = "#0b7a53";
+  ctx.fillRect(0, 0, 208, 22);
+  ctx.fillStyle = "#1c2421";
+  ctx.font = "700 34px 'Geist', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("D. AUSTIN", 104, 57);
+}));
+
+// ----- A colleague -----
+// Another scientist stands in the room. Walk up to them and they say something useful about the lab.
+// They stand to the left of the computer desk, between it and the award plaques.
+const COLLEAGUE = new Vector3(-0.85, 0, WALL_Z + 1.0);
+const colleague = person("#e2b48f", "#8a4b2a", "#ffb020", false);
+colleague.group.position.copy(COLLEAGUE);
+colleague.group.rotation.y = 0;
+root.add(colleague.group);
+blocks(COLLEAGUE.x - 0.25, COLLEAGUE.x + 0.25, COLLEAGUE.z - 0.25, COLLEAGUE.z + 0.25);
+const COLLEAGUE_LINES = [
+  "Welcome to the lab. Walk up to anything and press E.",
+  "The microscope on the right wall is a scan of Dave's career.",
+  "Five of these benches are physics games. Try the laser table.",
+  "The storage shelf holds every job. The fridge is about Dave.",
+  "Want to get in touch? Pick up the phone, right of the computer.",
+];
+function speech(text: string) {
+  const texture = drawn(1024, 200, (ctx) => {
+    ctx.font = "500 36px 'Geist', system-ui, sans-serif";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+    ctx.beginPath();
+    ctx.roundRect(12, 12, 1000, 150, 36);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(480, 160);
+    ctx.lineTo(512, 196);
+    ctx.lineTo(544, 160);
+    ctx.fill();
+    ctx.fillStyle = "#16212a";
+    ctx.textBaseline = "top";
+    wrapText(ctx, text, 44, 44, 940, 46, 2);
+  });
+  const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false, opacity: 0 }));
+  sprite.scale.set(3.6, 0.7, 1);
+  sprite.renderOrder = 11;
+  sprite.position.set(COLLEAGUE.x, 2.35, COLLEAGUE.z);
+  sprite.visible = false;
+  root.add(sprite);
+  return sprite;
+}
+const bubbles = COLLEAGUE_LINES.map(speech);
+let bubbleIndex = 0;
+let talking = false;
+let lastStride = 0;
+
+// The paper they pick up. It rides in their hands and is hidden the rest of the time.
+const heldPaper = new Mesh(new BoxGeometry(0.3, 0.004, 0.4), solid("#f3f4ef", { roughness: 1 }));
+// It sits in the right hand, reaching across to the left, so it travels with the hands from the table up.
+heldPaper.position.set(-0.22, -0.3, 0.05);
+heldPaper.rotation.x = 0.9;
+heldPaper.visible = false;
+resident.elbows[1].add(heldPaper);
+// 0 standing normally, 1 fully into the action for the selected object.
+let acting = 0;
+let actingKind: "sit" | "peer" | "pick" | "call" | null = null;
+// The handset in their hand while they are on the phone. The one on the wall is hidden meanwhile.
+const heldHandset = handsetShape();
+heldHandset.position.set(0, -0.3, 0.03);
+heldHandset.rotation.x = 0.3;
+heldHandset.visible = false;
+resident.elbows[1].add(heldHandset);
+resident.group.position.copy(HOME);
+root.add(resident.group);
+const residentGoal = new Vector3().copy(HOME);
+// Where they are on the floor. The figure itself is drawn slightly off this spot while seated.
+const residentAt = new Vector3().copy(HOME);
+// The points still to walk through, in order.
+let path: [number, number][] = [];
+// The object whose spot they are standing at, if any.
+let standingAt: string | null = null;
+const residentLook = new Vector3();
+let residentTarget: string | null = null;
+// Which way they face: 0 is toward the camera side of the room, pi is toward the back wall.
+// Walking around is seen through their eyes, so this is also the way the visitor is looking.
+let residentFacing = Math.PI;
+// Looking up or down, set by dragging.
+let lookTilt = 0;
+// Set when an object is closed: once they have stepped clear they turn back toward the back wall.
+let turnBack = false;
+// The wall direction of the last object used, kept while they stand up and step away from it.
+let lastTurn = 0;
+const TURN_SPEED = 2.4; // radians a second on the keyboard
+const STEER_SPEED = 3.2; // floor units a second when steered by hand
+const forward = new Vector3();
+// True while they are walking to a spot the visitor clicked on the floor.
+let strolling = false;
+let nearby: string | null = null;
+const floorPoint = new Vector3();
+const labelAt = new Vector3();
+
+function blocked(x: number, z: number) {
+  if (Math.abs(x) > SIDE_X - BODY || z < WALL_Z + BODY || z > FRONT_Z - BODY) return true;
+  return obstacles.some(([minX, maxX, minZ, maxZ]) => x > minX - BODY && x < maxX + BODY && z > minZ - BODY && z < maxZ + BODY);
+}
+
+// True when a point is inside a piece of furniture. The camera uses this to keep out of benches.
+// except: the object being looked at, whose own furniture the camera may stand close to.
+function insideFurniture(x: number, z: number, except: string | null) {
+  const own = except ? stations.find((entry) => entry.id === except) : undefined;
+  return obstacles.some(([minX, maxX, minZ, maxZ]) => {
+    if (x < minX - 0.2 || x > maxX + 0.2 || z < minZ - 0.2 || z > maxZ + 0.2) return false;
+    // Furniture that belongs to the object in view does not count.
+    return !(own && own.centre.x > minX - 0.4 && own.centre.x < maxX + 0.4 && own.centre.z > minZ - 0.4 && own.centre.z < maxZ + 0.4);
+  });
+}
+
+// True when a straight walk between two points meets no furniture. The ends themselves are not
+// tested, because the spots at the benches are right up against them.
+function clearWalk(fromX: number, fromZ: number, toX: number, toZ: number) {
+  const length = Math.hypot(toX - fromX, toZ - fromZ);
+  for (let along = 0.4; along < length - 0.4; along += 0.12) {
+    const share = along / length;
+    if (blocked(fromX + (toX - fromX) * share, fromZ + (toZ - fromZ) * share)) return false;
+  }
+  return true;
+}
+
+// ----- Finding a way round furniture -----
+// The floor is cut into small squares. A search over the free squares finds the shortest way between
+// two points, and the result is then straightened wherever a direct walk is clear.
+const CELL = 0.3;
+const GRID_X = Math.ceil((SIDE_X * 2) / CELL);
+const GRID_Z = Math.ceil((FRONT_Z - WALL_Z) / CELL);
+const cellX = (column: number) => -SIDE_X + (column + 0.5) * CELL;
+const cellZ = (row: number) => WALL_Z + (row + 0.5) * CELL;
+let freeCells: Uint8Array | null = null;
+function freeGrid() {
+  if (freeCells) return freeCells;
+  freeCells = new Uint8Array(GRID_X * GRID_Z);
+  for (let row = 0; row < GRID_Z; row++) {
+    for (let column = 0; column < GRID_X; column++) freeCells[row * GRID_X + column] = blocked(cellX(column), cellZ(row)) ? 0 : 1;
+  }
+  return freeCells;
+}
+// The free square nearest a point, which may itself be inside furniture (a seat at a desk, say).
+function nearestFree(x: number, z: number) {
+  const free = freeGrid();
+  let best = -1;
+  let bestGap = Infinity;
+  for (let index = 0; index < free.length; index++) {
+    if (!free[index]) continue;
+    const gap = Math.hypot(cellX(index % GRID_X) - x, cellZ(Math.floor(index / GRID_X)) - z);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = index;
+    }
+  }
+  return best;
+}
+// The points to walk through from one place to another, ending at the second. Empty if they coincide.
+function findWay(fromX: number, fromZ: number, toX: number, toZ: number): [number, number][] {
+  if (Math.hypot(toX - fromX, toZ - fromZ) < 0.01) return [];
+  if (clearWalk(fromX, fromZ, toX, toZ)) return [[toX, toZ]];
+  const free = freeGrid();
+  const start = nearestFree(fromX, fromZ);
+  const end = nearestFree(toX, toZ);
+  if (start < 0 || end < 0) return [[toX, toZ]];
+  // Breadth-first search outward from the end, so every square learns its next step toward it.
+  const next = new Int32Array(free.length).fill(-1);
+  const queue = [end];
+  next[end] = end;
+  for (let head = 0; head < queue.length && next[start] < 0; head++) {
+    const index = queue[head];
+    const column = index % GRID_X;
+    const row = Math.floor(index / GRID_X);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const c = column + dx;
+      const r = row + dz;
+      if (c < 0 || c >= GRID_X || r < 0 || r >= GRID_Z) continue;
+      const neighbour = r * GRID_X + c;
+      if (!free[neighbour] || next[neighbour] >= 0) continue;
+      next[neighbour] = index;
+      queue.push(neighbour);
+    }
+  }
+  if (next[start] < 0) return [[toX, toZ]];
+  const squares: [number, number][] = [];
+  for (let index = start; ; index = next[index]) {
+    squares.push([cellX(index % GRID_X), cellZ(Math.floor(index / GRID_X))]);
+    if (index === end) break;
+  }
+  squares.push([toX, toZ]);
+  // Straighten: from each point, skip ahead to the furthest one that can be walked to directly.
+  const way: [number, number][] = [];
+  let hereX = fromX;
+  let hereZ = fromZ;
+  let at = 0;
+  while (at < squares.length) {
+    let reach = at;
+    for (let ahead = squares.length - 1; ahead > at; ahead--) {
+      if (clearWalk(hereX, hereZ, squares[ahead][0], squares[ahead][1])) {
+        reach = ahead;
+        break;
+      }
+    }
+    way.push(squares[reach]);
+    [hereX, hereZ] = squares[reach];
+    at = reach + 1;
+  }
+  return way;
+}
+
+// The points to walk through to get from where they stand to a spot, going round furniture.
+// forStation is the object they are going to use, if any.
+function route(goalX: number, goalZ: number, forStation: string | null) {
+  const points: [number, number][] = [];
+  let fromX = residentAt.x;
+  let fromZ = residentAt.z;
+  const go = (x: number, z: number) => {
+    points.push([x, z]);
+    fromX = x;
+    fromZ = z;
+  };
+  // Step out of a tight spot the way they came in.
+  const leaving = standingAt && standingAt !== forStation ? APPROACH[standingAt] : undefined;
+  if (leaving) go(leaving[0], leaving[1]);
+  const entry = forStation && forStation !== standingAt ? APPROACH[forStation] : undefined;
+  const nextX = entry ? entry[0] : goalX;
+  const nextZ = entry ? entry[1] : goalZ;
+  for (const [x, z] of findWay(fromX, fromZ, nextX, nextZ)) go(x, z);
+  if (entry) go(entry[0], entry[1]);
+  go(goalX, goalZ);
+  return points;
+}
+
+// Which object the scientist is standing close enough to use: the nearest one whose outline on the
+// floor is within reach. Measuring to the object itself, not to one spot in front of it, means walking
+// up to any side of it counts.
+function stationNear() {
+  const at = residentAt;
+  let best: string | null = null;
+  let bestGap = REACH;
+  for (const entry of stations) {
+    const shape = (entry.hit.geometry as BoxGeometry).parameters;
+    const sideways = Math.abs(Math.sin(entry.turn)) > 0.5;
+    // Things hung flat on a wall are treated as half a metre deep, so standing in front of them is in reach.
+    const depth = Math.max(shape.depth, 1);
+    const halfX = (sideways ? depth : shape.width) / 2;
+    const halfZ = (sideways ? shape.width : depth) / 2;
+    const gap = Math.hypot(
+      Math.max(0, Math.abs(at.x - entry.centre.x) - halfX),
+      Math.max(0, Math.abs(at.z - entry.centre.z) - halfZ)
+    );
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = entry.id;
+    }
+  }
+  return best;
+}
+
+// Seconds from a click on this object until the scientist has reached it and had a look.
+function walkTime(id: string) {
+  const spot = VIEWING_SPOTS[id];
+  if (!spot || props.control.reduced || props.control.jump) return 0;
+  // At the microscope they watch the monitor for a moment longer before the scan opens.
+  const pause = ACTIONS[id] ? ACTIONS[id].seconds + 0.35 : id === "stm" ? 1.8 : LOOK_SECONDS;
+  let length = 0;
+  let fromX = residentAt.x;
+  let fromZ = residentAt.z;
+  for (const [x, z] of route(spot[0], spot[1], id)) {
+    length += Math.hypot(x - fromX, z - fromZ);
+    fromX = x;
+    fromZ = z;
+  }
+  // If they are seated or holding a paper, they finish with that first.
+  return length / WALK_SPEED + pause + (acting > 0 ? 0.5 : 0);
+}
+
+// ----- Camera and interaction -----
+const raycaster = new Raycaster();
+const pointer = new Vector2();
+const cameraGoal = new Vector3();
+const lookGoal = new Vector3();
+const look = new Vector3(0, 2, WALL_Z);
+const tint = new Color();
+let hovered: string | null = null;
+let hoveredVisitor: string | null = null;
+let cameraReady = false;
+// 1 when the view has settled into the scientist's eyes, 0 when it is out at an object.
+let firstPerson = 1;
+let lastCamera: any = null;
+// Seconds since the door was opened. It runs backwards when the door closes, so the visitors walk out again.
+let doorClock = 0;
+const WALK_SECONDS = 1.5;
+const VISITORS_COME_IN = false;
+const step = new Vector3();
+
+function visitorUnder(point: { x: number; y: number }, camera: any) {
+  pointer.set(point.x, point.y);
+  raycaster.setFromCamera(pointer, camera);
+  const hit = raycaster.intersectObjects(visitors.filter((entry) => entry.arrived > 0.9).map((entry) => entry.hit))[0];
+  return hit ? (hit.object.userData.contact as string) : null;
+}
+
+// The page calls this inside its click handler, so a link can open as a direct result of the click.
+function contactAt(point: { x: number; y: number }) {
+  return lastCamera && props.selected === "door" ? visitorUnder(point, lastCamera) : null;
+}
+defineExpose({ contactAt, walkTime });
+let lastScreen = -1;
+
+const { camera: activeCamera, renderer, scene } = useTres();
+
+// Everything solid casts and receives shadows. Screens, signs, labels and click boxes do not.
+root.traverse((object: any) => {
+  if (!object.isMesh || !object.material?.isMeshStandardMaterial) return;
+  object.castShadow = object !== floor && !object.userData.noShadow;
+  object.receiveShadow = true;
+});
+
+// Reflections for the steel and the glossy surfaces come from a small generated studio environment,
+// set up once the renderer exists.
+let environmentReady = false;
+function prepareEnvironment() {
+  const webgl = (renderer as any)?.instance;
+  const stage = scene.value as any;
+  if (!webgl?.shadowMap || !stage) return;
+  environmentReady = true;
+  webgl.shadowMap.enabled = true;
+  webgl.shadowMap.type = PCFSoftShadowMap;
+  const generator = new PMREMGenerator(webgl);
+  stage.environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
+  stage.environmentIntensity = 0.4;
+  generator.dispose();
+}
+const { onBeforeRender } = useLoop();
+
+function stationUnder(point: { x: number; y: number }, camera: any) {
+  pointer.set(point.x, point.y);
+  raycaster.setFromCamera(pointer, camera);
+  const hit = raycaster.intersectObjects(stations.map((entry) => entry.hit))[0];
+  return hit ? (hit.object.userData.id as string) : null;
+}
+
+onBeforeRender(({ delta, elapsed }) => {
+  // The camera is created a moment after the scene, so the first frames may not have one yet.
+  const camera = activeCamera.value as any;
+  if (!camera) return;
+  if (!environmentReady) prepareEnvironment();
+  const dt = Math.min(delta, 0.05);
+  const control = props.control;
+  const aspect = camera.aspect || 1.6;
+  lastCamera = camera;
+
+  if (control.click) {
+    const id = stationUnder(control.click, camera);
+    if (id || props.selected) emit("select", id);
+    else {
+      // A click on the floor sends the scientist there.
+      pointer.set(control.click.x, control.click.y);
+      raycaster.setFromCamera(pointer, camera);
+      const ray = raycaster.ray;
+      if (ray.direction.y < -0.01) {
+        ray.at(-ray.origin.y / ray.direction.y, floorPoint);
+        const goalX = Math.max(-SIDE_X + BODY, Math.min(SIDE_X - BODY, floorPoint.x));
+        const goalZ = Math.max(WALL_Z + BODY, Math.min(FRONT_Z - BODY, floorPoint.z));
+        // A click on furniture is not a place to stand.
+        if (!blocked(goalX, goalZ)) {
+          path = route(goalX, goalZ, null);
+          strolling = true;
+        }
+      }
+    }
+    control.click = null;
+  }
+  // With the door open, the visitors are what the pointer is looking for.
+  hoveredVisitor = control.hover && props.selected === "door" ? visitorUnder(control.hover, camera) : null;
+  const under = hoveredVisitor ? `contact:${hoveredVisitor}` : control.hover ? stationUnder(control.hover, camera) : null;
+  if (under !== hovered) {
+    hovered = under;
+    emit("hover", hovered);
+  }
+
+  // ----- The door and its visitors -----
+  const doorOpen = props.selected === "door";
+  const lastStart = visitors[visitors.length - 1].delay;
+  doorClock = control.reduced
+    ? doorOpen ? lastStart + WALK_SECONDS + 1 : 0
+    : Math.min(lastStart + WALK_SECONDS + 1, Math.max(0, doorClock + (doorOpen ? dt : -dt * 1.6)));
+  const swing = Math.min(1, doorClock / 0.5);
+  doorLeaf.rotation.y = 1.85 * swing * swing * (3 - 2 * swing);
+  for (const entry of visitors) {
+    // 0 in the corridor, 1 standing in the room. The path goes straight through the doorway, then turns aside.
+    // The three contact scientists used to come in through this door. Contact is now the phone, so
+    // they stay out in the corridor, out of sight. Set VISITORS_COME_IN to true to bring them back.
+    const walked = VISITORS_COME_IN ? Math.min(1, Math.max(0, (doorClock - 0.35 - entry.delay) / WALK_SECONDS)) : 0;
+    entry.arrived = walked;
+    if (walked < 0.45) step.lerpVectors(CORRIDOR, THRESHOLD, walked / 0.45);
+    else step.lerpVectors(THRESHOLD, entry.stand, (walked - 0.45) / 0.55);
+    const moving = walked > 0 && walked < 1;
+    const stride = moving ? Math.sin(elapsed * 9 + entry.delay * 5) : 0;
+    entry.lift += ((entry.id === hoveredVisitor ? 0.12 : 0) - entry.lift) * Math.min(1, dt * 10);
+    entry.group.position.set(step.x, Math.abs(stride) * 0.02 + entry.lift, step.z);
+    entry.legs[0].rotation.x = stride * 0.45;
+    entry.legs[1].rotation.x = -stride * 0.45;
+    // Walking, they face the way they are going. Standing, they turn to the visitor.
+    // Leaving, they turn round and walk out forwards, back the way they came.
+    const heading = walked < 0.45 ? 0 : Math.atan2(entry.stand.x - THRESHOLD.x, entry.stand.z - THRESHOLD.z);
+    const settle = Math.min(1, Math.max(0, (walked - 0.8) / 0.2));
+    const leaving = !doorOpen && walked > 0;
+    const want = leaving ? heading + Math.PI : heading * (1 - settle);
+    const turn = Math.atan2(Math.sin(want - entry.facing), Math.cos(want - entry.facing));
+    entry.facing += turn * (control.reduced || walked === 0 ? 1 : Math.min(1, dt * 9));
+    entry.group.rotation.y = entry.facing;
+    entry.hit.position.set(step.x, 1.0, step.z);
+    entry.label.position.set(step.x, 2.08 + entry.lift, step.z);
+    const labelMaterial = entry.label.material as SpriteMaterial;
+    labelMaterial.opacity = leaving ? 0 : settle;
+    labelMaterial.color.copy(entry.id === hoveredVisitor ? ACCENT : LABEL_IDLE);
+  }
+
+  // ----- The resident scientist -----
+  // With an object selected they walk to it and look at it. Otherwise the visitor steers them with the
+  // keyboard, or sends them to a spot on the floor with a click.
+  // Which way the object in use faces into the room.
+  const wallTurn = stations.find((entry) => entry.id === (residentTarget ?? standingAt))?.turn ?? lastTurn;
+  lastTurn = wallTurn;
+  const viewing = props.selected ? VIEWING_SPOTS[props.selected] : undefined;
+  const viewed = viewing ? stations.find((entry) => entry.id === props.selected) : undefined;
+  const at = residentAt;
+  const keys = control.move ?? { x: 0, z: 0 };
+  // In a tight spot (the gap at the desk) they walk themselves out before the keys take over.
+  const boxedIn = blocked(at.x, at.z);
+  const steering = !props.selected && !boxedIn && acting === 0 && (keys.x !== 0 || keys.z !== 0);
+  if (viewing && viewed) {
+    if (residentTarget !== viewed.id && control.jump) {
+      // Asked to skip the walk: they are simply there, already doing what they do at that object.
+      at.set(viewing[0], 0, viewing[1]);
+      path = [];
+      residentLook.copy(LOOK_AT[viewed.id] ?? viewed.centre);
+      residentTarget = viewed.id;
+      standingAt = viewed.id;
+      strolling = false;
+      residentFacing = viewed.turn + Math.PI;
+      if (ACTIONS[viewed.id]) {
+        acting = 1;
+        actingKind = ACTIONS[viewed.id].kind;
+      } else acting = 0;
+    }
+    if (residentTarget !== viewed.id) {
+      path = route(viewing[0], viewing[1], viewed.id);
+      residentLook.copy(LOOK_AT[viewed.id] ?? viewed.centre);
+      residentTarget = viewed.id;
+      strolling = false;
+    }
+  } else if (residentTarget) {
+    // Closed again. They stay where they are, unless that is a tight spot, which they step out of.
+    const out = standingAt ? APPROACH[standingAt] : undefined;
+    // Out of the gap the way they came in, then a step back into the room.
+    const clearOf = out && standingAt ? stations.find((entry) => entry.id === standingAt) : undefined;
+    path = out && clearOf ? [out, [out[0] + Math.sin(clearOf.turn) * 1.15, out[1] + Math.cos(clearOf.turn) * 1.15]] : [];
+    strolling = Boolean(out);
+    residentTarget = null;
+    turnBack = true;
+  }
+  if (steering) {
+    strolling = false;
+    path = [];
+  }
+  {
+    let stepX = 0;
+    let stepZ = 0;
+    // They get up from the chair, or put the paper down, before walking anywhere.
+    const busy = acting > 0 && !(residentTarget && ACTIONS[residentTarget] && path.length === 0);
+    // Dragging turns the head at any time the room itself is showing.
+    if (!props.selected) {
+      residentFacing -= control.turn ?? 0;
+      lookTilt = Math.max(-0.7, Math.min(0.6, lookTilt + (control.tilt ?? 0)));
+    }
+    control.turn = 0;
+    control.tilt = 0;
+    if (steering) {
+      // Forward and back go the way they are facing. Left and right turn.
+      residentFacing -= keys.x * TURN_SPEED * dt;
+      stepX = Math.sin(residentFacing) * -keys.z * STEER_SPEED * dt;
+      stepZ = Math.cos(residentFacing) * -keys.z * STEER_SPEED * dt;
+    } else if (path.length && !busy) {
+      const gapX = path[0][0] - at.x;
+      const gapZ = path[0][1] - at.z;
+      const gap = Math.hypot(gapX, gapZ);
+      const travel = control.reduced ? gap : Math.min(gap, WALK_SPEED * dt);
+      if (gap > 0.0001) {
+        stepX = (gapX / gap) * travel;
+        stepZ = (gapZ / gap) * travel;
+      }
+      if (gap - travel < 0.001) path.shift();
+    }
+    // Routed walks are already clear of furniture. Steering by hand slides along walls and furniture.
+    let movedX = stepX;
+    let movedZ = stepZ;
+    if (steering) {
+      if (blocked(at.x + stepX, at.z)) movedX = 0;
+      if (blocked(at.x + movedX, at.z + stepZ)) movedZ = 0;
+    }
+    at.x += movedX;
+    at.z += movedZ;
+    const walking = Math.hypot(movedX, movedZ) > 0.0005;
+    if (!path.length) strolling = false;
+    if (residentTarget && !path.length && !walking) standingAt = residentTarget;
+    else if (standingAt && Math.hypot(VIEWING_SPOTS[standingAt][0] - at.x, VIEWING_SPOTS[standingAt][1] - at.z) > 0.2) standingAt = null;
+    const stride = walking && !control.reduced ? Math.sin(elapsed * 9) : 0;
+    // A foot lands each time the stride swings through the middle. The page plays the footstep.
+    if (walking && stride * lastStride < 0) control.onStep?.();
+    lastStride = stride;
+
+    // Once they have arrived at an object that has an action, they ease into it. Leaving, they ease out.
+    const action = residentTarget && !walking && !path.length ? ACTIONS[residentTarget] : undefined;
+    if (action) actingKind = action.kind;
+    const pace = action ? dt / action.seconds : -dt / 0.5;
+    acting = control.reduced ? (action ? 1 : 0) : Math.max(0, Math.min(1, acting + pace));
+    if (acting === 0) actingKind = null;
+    const eased = acting * acting * (3 - 2 * acting);
+    let sink = 0; // how far the hips drop
+    let back = 0; // how far they move back onto the seat
+    let bend = 0; // forward bend at the waist
+    let thigh = 0; // hips forward, as when seated
+    let shoulder = 0;
+    let elbow = -0.12;
+    let nod = 0;
+    heldPaper.visible = false;
+    let oneArm = false;
+    // The handset is in the hand from the moment it leaves the cradle.
+    const onThePhone = actingKind === "call" && acting > 0.45;
+    heldHandset.visible = onThePhone;
+    if (wallHandset) wallHandset.visible = !onThePhone;
+    if (actingKind === "sit") {
+      // Hips down to the seat, thighs level, hands to the keyboard.
+      sink = 0.31 * eased;
+      back = SIT_BACK * eased;
+      thigh = -1.5 * eased;
+      bend = 0.3 * eased;
+      shoulder = -0.75 * eased;
+      elbow = -0.12 - 0.55 * eased;
+    } else if (actingKind === "peer") {
+      // Bend at the waist until the eyes are level with the window, one hand on the chamber.
+      bend = 0.72 * eased;
+      shoulder = -0.35 * eased;
+      nod = -0.25 * eased;
+    } else if (actingKind === "call") {
+      // The right arm lifts the handset from the wall up to the ear. The left arm stays down.
+      oneArm = true;
+      const reach = Math.sin(Math.PI * Math.min(1, acting / 0.5) * 0.5);
+      const toEar = Math.max(0, Math.min(1, (acting - 0.5) / 0.5));
+      shoulder = -1.2 * reach * (1 - toEar) - 0.75 * toEar;
+      elbow = -0.12 - 0.5 * reach * (1 - toEar) - 2.15 * toEar;
+      nod = -0.05 * toEar;
+    } else if (actingKind === "pick") {
+      // Reach down to the stack, then straighten up holding a paper and read it.
+      // The table top is at 1.05, so the hands have to come up over its edge and out above the stack.
+      // Angles are worked out for that: at full reach the hands are about 1.12 high and 0.75 forward.
+      const smooth = (value: number) => value * value * (3 - 2 * value);
+      const reach = smooth(Math.min(1, acting / 0.35)); // 0 to 1: out to the stack
+      const hold = smooth(Math.max(0, Math.min(1, (acting - 0.45) / 0.55))); // 0 to 1: back up, reading
+      bend = 0.45 * reach * (1 - hold) + 0.05 * hold;
+      shoulder = -1.62 * reach * (1 - hold) - 0.45 * hold;
+      // Elbows fold on the way out so the hands clear the table edge, then straighten at the stack.
+      elbow = -0.12 - 1.5 * Math.sin(Math.PI * reach) * (1 - hold) - 1.35 * hold;
+      nod = 0.2 * reach * (1 - hold) + 0.35 * hold;
+      heldPaper.visible = acting > 0.35;
+    }
+    // Seated they face the wall, so back onto the seat is toward the camera.
+    resident.group.position.set(at.x + Math.sin(wallTurn) * back, Math.abs(stride) * 0.02 - sink, at.z + Math.cos(wallTurn) * back);
+    resident.upper.rotation.x = bend;
+    for (const index of [0, 1]) {
+      const swing = (index === 0 ? 1 : -1) * stride;
+      resident.legs[index].rotation.x = swing * 0.38 + thigh;
+      resident.knees[index].rotation.x = Math.max(0, -swing) * 0.5 - thigh;
+      // Arms swing against the legs.
+      const working = !oneArm || index === 1;
+      resident.arms[index].rotation.x = -swing * 0.35 + (working ? shoulder : 0);
+      resident.elbows[index].rotation.x = working ? elbow : -0.12;
+    }
+    // Walking, they face where they are going. At a selected object they face it and tilt their head
+    // at it. Standing idle they keep the way they were facing.
+    let facing = residentFacing;
+    let pitch = 0;
+    if (steering || residentTarget) turnBack = false;
+    if (steering) facing = residentFacing;
+    else if (turnBack && !walking && !path.length && acting === 0) {
+      // Turn round to face the room.
+      facing = wallTurn;
+      if (Math.abs(Math.atan2(Math.sin(facing - residentFacing), Math.cos(facing - residentFacing))) < 0.03) turnBack = false;
+    } else if (walking) facing = Math.atan2(movedX, movedZ);
+    else if (acting > 0 || (residentTarget && ACTIONS[residentTarget] && !path.length)) {
+      // Square to the wall, facing the object.
+      // With the paper in hand they turn round to the room, so the visitor can see them read it.
+      facing = wallTurn + (actingKind === "pick" && acting > 0.62 && residentTarget ? 0.25 : Math.PI);
+      pitch = -nod;
+    } else if (residentTarget && !path.length) {
+      const flat = Math.hypot(residentLook.x - at.x, residentLook.z - at.z);
+      facing = Math.atan2(residentLook.x - at.x, residentLook.z - at.z);
+      pitch = Math.max(-0.6, Math.min(0.6, Math.atan2(residentLook.y - HEAD_HEIGHT, flat)));
+      pitch += control.reduced ? 0 : Math.sin(elapsed * 3) * 0.05;
+    }
+    // Turn the short way round.
+    const turn = Math.atan2(Math.sin(facing - residentFacing), Math.cos(facing - residentFacing));
+    residentFacing += turn * (control.reduced ? 1 : Math.min(1, dt * (turnBack ? 4 : 10)));
+    resident.group.rotation.y = residentFacing;
+    resident.head.rotation.x += (-pitch - resident.head.rotation.x) * (control.reduced ? 1 : Math.min(1, dt * 8));
+  }
+  // The colleague turns to face the scientist, and speaks while they are close. Each visit gets the next line.
+  {
+    const gapX = at.x - COLLEAGUE.x;
+    const gapZ = at.z - COLLEAGUE.z;
+    const closeBy = !props.selected && Math.hypot(gapX, gapZ) < 2.3;
+    if (closeBy && !talking) bubbleIndex = (bubbleIndex + 1) % bubbles.length;
+    talking = closeBy;
+    const want = Math.atan2(gapX, gapZ);
+    const turn = Math.atan2(Math.sin(want - colleague.group.rotation.y), Math.cos(want - colleague.group.rotation.y));
+    if (Math.hypot(gapX, gapZ) < 5) colleague.group.rotation.y += turn * Math.min(1, dt * 4);
+    bubbles.forEach((bubble, index) => {
+      const material = bubble.material as SpriteMaterial;
+      const target = talking && index === bubbleIndex ? 1 : 0;
+      material.opacity += (target - material.opacity) * Math.min(1, dt * 8);
+      bubble.visible = material.opacity > 0.02;
+    });
+  }
+  // The pendulum on its stand swings all the time.
+  if (pendulumArm && !control.reduced) pendulumArm.rotation.z = 0.38 * Math.sin(elapsed * 3.1);
+
+  const close = props.selected ? null : stationNear();
+  if (close !== nearby) {
+    nearby = close;
+    emit("near", nearby);
+  }
+
+  // Where the camera should be: close to the selected object, or far enough back to see the room.
+  const target = stations.find((entry) => entry.id === props.selected);
+  if (target) {
+    const fit = (target.width * 0.72) / (HALF_FOV_TAN * aspect);
+    // The distances were set for a narrower lens, so they are scaled to frame the object the same way.
+    const distance = Math.max(target.distance * 0.7, fit);
+    const aim = target.aim ?? target.centre;
+    // Straight out from the object's wall, never outside the room, and never inside another piece of
+    // furniture: on a narrow screen the camera has to stand a long way back, which can put it in the
+    // bench next door. If so it comes in closer until it is standing on clear floor.
+    let out = distance;
+    let camX = 0;
+    let camZ = 0;
+    for (;;) {
+      camX = Math.max(-SIDE_X + 0.4, Math.min(SIDE_X - 0.4, aim.x + Math.sin(target.turn) * out));
+      camZ = Math.max(WALL_Z + 0.4, Math.min(FRONT_Z - 0.4, aim.z + Math.cos(target.turn) * out));
+      if (out <= 1.8 || !insideFurniture(camX, camZ, target.id)) break;
+      out -= 0.25;
+    }
+    cameraGoal.set(camX, aim.y + 0.5, camZ);
+    lookGoal.set(aim.x, aim.y + 0.1, aim.z);
+  } else {
+    // Over the shoulder: the camera rides just behind and above the scientist and looks the way they
+    // face, so the visitor sees them and what they see. It is kept inside the room's walls.
+    forward.set(Math.sin(residentFacing), 0, Math.cos(residentFacing));
+    // Near a wall there is no room behind them, so the camera stops a metre short of the wall, clear
+    // of what stands against it, and rises to look down over their head instead.
+    const KEEP = 1.1;
+    let behind = 2.9;
+    let camX = 0;
+    let camZ = 0;
+    // If the spot behind them is inside a bench, the camera comes in closer until it is clear.
+    for (;;) {
+      camX = Math.max(-SIDE_X + KEEP, Math.min(SIDE_X - KEEP, at.x - forward.x * behind));
+      camZ = Math.max(WALL_Z + KEEP, Math.min(FRONT_Z - KEEP, at.z - forward.z * behind));
+      if (behind <= 0.4 || !insideFurniture(camX, camZ, null)) break;
+      behind -= 0.25;
+    }
+    const room = Math.hypot(camX - at.x, camZ - at.z);
+    cameraGoal.set(camX, 2.25 + Math.max(0, 2.9 - room) * 0.55, camZ);
+    lookGoal.set(at.x + forward.x * 3, 1.3 + lookTilt * 3, at.z + forward.z * 3);
+  }
+  // The view through their eyes follows closely. Moving out to an object, or back, is a slower glide.
+  firstPerson += ((target ? 0 : 1) - firstPerson) * Math.min(1, dt * 2.5);
+  const ease = control.reduced || !cameraReady ? 1 : Math.min(1, dt * (3 + 5 * (target ? 0 : firstPerson * firstPerson)));
+
+  camera.position.lerp(cameraGoal, ease);
+  look.lerp(lookGoal, ease);
+  camera.lookAt(look);
+  cameraReady = true;
+
+  // Hovered and selected objects get an outline and a brighter label.
+  for (const entry of stations) {
+    const lit = entry.id === hovered || entry.id === props.selected || entry.id === nearby;
+    entry.glow += ((lit ? 1 : 0) - entry.glow) * Math.min(1, dt * 10);
+    // The open doorway gets no outline: the visitors are the focus there.
+    (entry.outline.material as LineBasicMaterial).opacity = entry.id === "door" && props.selected === "door" ? 0 : entry.glow * 0.9;
+    (entry.label.material as SpriteMaterial).color.copy(tint.copy(LABEL_IDLE).lerp(ACCENT, entry.glow));
+    // With one object in focus, the other labels step back.
+    // The object in focus needs no label: the panel beside it says what it is.
+    // A label right in front of the camera would fill the screen, so it fades out as the camera nears it.
+    const nearness = Math.min(1, Math.max(0, (camera.position.distanceTo(entry.label.getWorldPosition(labelAt)) - 1.6) / 1.4));
+    const faded = (!props.selected ? 1 : entry.id === props.selected ? 0 : 0.25) * nearness;
+    (entry.label.material as SpriteMaterial).opacity += (faded - (entry.label.material as SpriteMaterial).opacity) * Math.min(1, dt * 6);
+  }
+
+  if (!control.reduced) {
+    // Redraw the pipeline screen a few times a second, not every frame.
+    const tick = Math.floor(elapsed * 8);
+    if (tick !== lastScreen) {
+      lastScreen = tick;
+      drawScreen(elapsed);
+      drawScope(elapsed);
+      drawStmScreen(elapsed);
+    }
+    sampleGlow?.color.setRGB(1, 0.5 + 0.12 * Math.sin(elapsed * 2), 0.2);
+    sampleLight.intensity = 1.6 + 0.4 * Math.sin(elapsed * 2);
+  }
+});
+
+onBeforeUnmount(() => {
+  root.traverse((object: any) => {
+    object.geometry?.dispose?.();
+    object.material?.map?.dispose?.();
+    object.material?.dispose?.();
+  });
+});
+</script>
