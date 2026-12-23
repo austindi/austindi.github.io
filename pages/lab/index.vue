@@ -1,5 +1,5 @@
 <template>
-  <main class="lab">
+  <main ref="page" class="lab">
     <section class="container lab__head">
       <div>
         <p class="label">Lab view</p>
@@ -10,17 +10,49 @@
       </div>
       <div class="lab__quick">
         <button type="button" class="btn btn--primary" @click="touring ? stopTour() : startTour()">
-          {{ touring ? `Stop the tour (${tourStep} of ${stations.length})` : "Take the tour" }}
+          {{ touring ? `Stop the tour (${tourStep} of ${listed.length})` : "Take the tour" }}
         </button>
-        <a href="#lab-list" class="btn">In a hurry? Jump to the list ↓</a>
+        <!-- The notebook: everything in the room, with a tick on what has been opened. Picking one opens it at once. -->
+        <div class="lab-notes" @click.stop>
+          <button type="button" class="btn" aria-haspopup="menu" :aria-expanded="notesOpen" @click="notesOpen = !notesOpen">
+            Lab notebook · {{ visited.length }} of {{ listed.length }} <span aria-hidden="true">▾</span>
+          </button>
+          <div v-if="notesOpen" class="lab-notes__list" role="menu">
+            <p class="lab-notes__note">
+              Pick anything to open it straight away, with no walking.
+              <template v-if="visited.length === listed.length">You have seen everything.</template>
+            </p>
+            <button
+              v-for="entry in listed"
+              :key="entry.id"
+              type="button"
+              role="menuitem"
+              class="lab-notes__item"
+              :class="{ 'lab-notes__item--seen': visited.includes(entry.id), 'lab-notes__item--on': selected === entry.id }"
+              @click="pickFromNotes(entry.id)"
+            >
+              <span class="lab-notes__tick" :aria-label="visited.includes(entry.id) ? 'opened' : 'not opened yet'">
+                {{ visited.includes(entry.id) ? "✓" : "○" }}
+              </span>
+              <span class="lab-notes__object">{{ entry.object }}</span>
+              <span class="lab-notes__holds">{{ entry.eyebrow }}</span>
+            </button>
+            <button v-if="visited.length" type="button" class="lab-notes__reset" @click="clearVisited">Clear the notebook</button>
+            <button type="button" role="menuitem" class="lab-notes__item lab-notes__item--exit" @click="pickFromNotes('door')">
+              <span class="lab-notes__tick" aria-hidden="true">⇥</span>
+              <span class="lab-notes__object">Leave the lab</span>
+              <span class="lab-notes__holds">Through the door · back to the home page</span>
+            </button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="container">
+    <section class="container lab__room">
       <div
         ref="stage"
         class="lab__stage"
-        :class="{ 'lab__stage--pointing': hovered }"
+        :class="{ 'lab__stage--pointing': hovered, 'lab__stage--reading': opened && narrow }"
         @click="onClick"
         @pointermove="onMove"
         @pointerenter="overStage = true"
@@ -29,56 +61,69 @@
         @pointercancel="endLook"
         @pointerleave="control.hover = null; overStage = false"
       >
-        <TresCanvas v-if="supported" clear-color="#0a0e0d" :dpr="[1, 2]" shadows>
-          <LabScene ref="scene" :selected="selected" :control="control" @hover="hovered = $event" @near="near = $event" @select="select" />
-        </TresCanvas>
-        <p v-else class="lab__fallback">
-          This browser cannot draw the 3D room. Every object is listed below and opens the same content.
-        </p>
+        <!-- The view of the room, with everything drawn over it: hints, the stick, sound and the Esc tab.
+             On a wide screen it fills the stage. On a phone it is a fixed-height block, with whatever
+             the scientist opens sitting underneath it. It has its own element so the 3D canvas is
+             always measured against the room's own size and never against the taller phone layout. -->
+        <div ref="view" class="lab__view">
+          <TresCanvas v-if="supported" clear-color="#0a0e0d" :dpr="[1, 2]" shadows>
+            <LabScene ref="scene" :selected="selected" :control="control" @hover="hovered = $event" @near="near = $event" @select="select" />
+          </TresCanvas>
+          <p v-else class="lab__fallback">
+            This browser cannot draw the 3D room. Every object is listed below and opens the same content.
+          </p>
 
-        <button
-          v-if="supported && !current && nearStation"
-          type="button"
-          class="lab__hint lab__hint--action label"
-          @click.stop="select(nearStation.id)"
-        >
-          <kbd v-if="!touch">E</kbd> Open the {{ nearStation.object === nearStation.object.toUpperCase() ? nearStation.object : nearStation.object.toLowerCase() }}
-        </button>
-        <p v-else-if="supported && !current && touch" class="lab__hint label">Arrows to walk and turn · tap the floor or an object</p>
-        <p v-else-if="supported && !current" class="lab__hint label">
-          <kbd>W</kbd><kbd>S</kbd> walk · <kbd>A</kbd><kbd>D</kbd> turn · drag to look · click the floor or an object
-        </p>
-
-        <button
-          v-if="supported"
-          type="button"
-          class="lab__sound"
-          :aria-pressed="sound.on.value"
-          @click.stop="sound.toggle()"
-        >
-          {{ sound.on.value ? "Sound on" : "Sound off" }}
-        </button>
-
-        <!-- On touch screens there is no keyboard, so the walk keys are buttons. -->
-        <div v-if="supported && touch && !current" class="lab__pad" @click.stop>
           <button
-            v-for="key in padKeys"
-            :key="key.id"
+            v-if="supported && !current && nearStation"
             type="button"
-            class="lab__pad-key"
-            :class="`lab__pad-key--${key.id}`"
-            :aria-label="key.label"
-            @pointerdown.stop.prevent="padDown(key.key)"
-            @pointerup.stop="padUp(key.key)"
-            @pointerleave="padUp(key.key)"
-            @pointercancel="padUp(key.key)"
+            class="lab__hint lab__hint--action label"
+            @click.stop="select(nearStation.id)"
+          >
+            <kbd v-if="!touch">E</kbd> Open the {{ nearStation.object === nearStation.object.toUpperCase() ? nearStation.object : nearStation.object.toLowerCase() }}
+          </button>
+          <p v-else-if="supported && !current && useStick" class="lab__hint label">Stick to walk and turn · tap the floor or an object</p>
+          <p v-else-if="supported && !current" class="lab__hint label">
+            <kbd>W</kbd><kbd>S</kbd> walk · <kbd>A</kbd><kbd>D</kbd> turn · drag to look · click the floor or an object · <kbd>Esc</kbd> stops interacting
+          </p>
+
+          <!-- Shown the whole time an object is in use, over whatever view it has opened. -->
+          <button v-if="current" type="button" class="lab__esc" @click.stop="select(null)">
+            <kbd v-if="!touch">Esc</kbd><span v-else aria-hidden="true">×</span> Stop interacting
+          </button>
+
+          <button
+            v-if="supported"
+            type="button"
+            class="lab__sound"
+            :aria-pressed="sound.on.value"
+            @click.stop="sound.toggle()"
+          >
+            {{ sound.on.value ? "Sound on" : "Sound off" }}
+          </button>
+
+          <!-- On a phone there is no keyboard, so a control stick steers: push it up or down to walk,
+               and to either side to turn. -->
+          <div
+            v-if="supported && useStick && !current"
+            ref="stickBase"
+            class="lab__stick"
+            role="application"
+            aria-label="Control stick: push up or down to walk, left or right to turn"
+            @click.stop
+            @pointerdown.stop.prevent="stickStart"
+            @pointermove.stop.prevent="stickMove"
+            @pointerup.stop="stickEnd"
+            @pointercancel="stickEnd"
+            @lostpointercapture="stickEnd"
             @contextmenu.prevent
           >
-            {{ key.sign }}
-          </button>
+            <span class="lab__stick-knob" :style="{ transform: `translate(${stick.x}px, ${stick.y}px)` }" />
+          </div>
         </div>
-        <p v-if="current?.id === 'stm' && !opened" class="lab__hint label">Opening the career scan…</p>
-        <p v-else-if="current && current.id !== 'door' && !opened" class="lab__hint label">Taking a look…</p>
+
+        <!-- On a phone, what the scientist opens takes the room's place, so it is the first thing on
+             screen. This bar stays at the top of it and leads back to the room. -->
+        <button v-if="opened && narrow" type="button" class="lab__back" @click.stop="select(null)">← Back to the lab</button>
 
         <!-- The computer opens as a screen listing every case study. -->
         <div v-if="opened === 'computer'" class="lab-screen" role="dialog" aria-label="Software and data engineering work" @click.stop>
@@ -172,33 +217,57 @@
           </ul>
         </div>
 
-        <!-- The certificates open as a wall of frames: earned ones in full, the ones in progress as outlines. -->
-        <div v-if="opened === 'certificates'" class="lab-wall" role="dialog" aria-label="Certifications" @click.stop>
+        <!-- The plaque wall: every grant, fellowship and award, each on its own plaque. -->
+        <div v-if="opened === 'awards'" class="lab-wall" role="dialog" aria-label="Awards" @click.stop>
           <div class="lab-wall__bar">
-            <p class="lab-wall__count">{{ wallEarned.length }} earned · {{ wallPursuing.filter((cert) => cert.next).length }} up next · {{ wallPursuing.filter((cert) => !cert.next).length }} planned</p>
+            <p class="lab-wall__count">{{ grantsAndAwards.length }} grants, fellowships and awards</p>
             <button type="button" class="lab-overlay__close" aria-label="Close the wall" @click="select(null)">×</button>
           </div>
           <div class="lab-wall__frames">
+            <div v-for="award in grantsAndAwards" :key="award.name + award.period" class="framed">
+              <span class="framed__mat">
+                <span class="framed__seal" aria-hidden="true">★</span>
+                <span class="framed__name">{{ award.name }}</span>
+                <span v-if="award.organization" class="framed__meta">{{ award.organization }}</span>
+                <span v-if="award.details" class="framed__detail">{{ award.details }}</span>
+                <span class="framed__year">{{ award.period }}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- The lanyard rack: a badge for each certification held, an empty hook for each one still to earn. -->
+        <div v-if="opened === 'badges'" class="lab-rack" role="dialog" aria-label="Certifications" @click.stop>
+          <div class="lab-wall__bar">
+            <p class="lab-wall__count">{{ wallEarned.length }} earned · {{ wallPursuing.filter((cert) => cert.next).length }} up next · {{ wallPursuing.filter((cert) => !cert.next).length }} planned</p>
+            <button type="button" class="lab-overlay__close" aria-label="Close the rack" @click="select(null)">×</button>
+          </div>
+          <div class="lab-rack__hooks">
             <a
-              v-for="cert in wallEarned"
+              v-for="(cert, index) in wallEarned"
               :key="cert.name"
               :href="cert.link"
               target="_blank"
               rel="noopener noreferrer"
-              class="framed"
+              class="lanyard"
+              :class="`lanyard--${index % 4}`"
             >
-              <span class="framed__mat">
-                <img :src="`/images/${cert.image}`" alt="" class="framed__badge" />
-                <span class="framed__name">{{ cert.name }}</span>
-                <span class="framed__meta">{{ cert.issuer }} · {{ certDate(cert.date) }}</span>
-                <span class="framed__verify">Verify →</span>
+              <span class="lanyard__strap" aria-hidden="true" />
+              <span class="lanyard__clip" aria-hidden="true" />
+              <span class="lanyard__card">
+                <span class="lanyard__band">Certified</span>
+                <img :src="`/images/${cert.image}`" alt="" class="lanyard__badge" />
+                <span class="lanyard__name">{{ cert.name }}</span>
+                <span class="lanyard__meta">{{ cert.issuer }} · {{ certDate(cert.date) }}</span>
+                <span class="lanyard__verify">Verify →</span>
               </span>
             </a>
-            <div v-for="cert in wallPursuing" :key="cert.name" class="framed framed--empty">
-              <span class="framed__mat">
-                <img :src="`/images/${cert.image}`" alt="" class="framed__badge" />
-                <span class="framed__name">{{ cert.name }}</span>
-                <span class="framed__meta">{{ cert.next ? "Up next" : "Planned" }}</span>
+            <div v-for="cert in wallPursuing" :key="cert.name" class="lanyard lanyard--empty">
+              <span class="lanyard__hook" aria-hidden="true" />
+              <span class="lanyard__card">
+                <img :src="`/images/${cert.image}`" alt="" class="lanyard__badge" />
+                <span class="lanyard__name">{{ cert.name }}</span>
+                <span class="lanyard__meta">{{ cert.next ? "Up next" : "Planned" }}</span>
               </span>
             </div>
           </div>
@@ -219,7 +288,31 @@
           </div>
         </div>
 
-        <!-- The shelf's boxes hold the experience, the fridge is about me, and the gas cylinders are a game. -->
+        <!-- The phone: three ways to get in touch, as the contacts on its screen. -->
+        <div v-if="opened === 'phone'" class="lab-phone" role="dialog" aria-label="Contact" @click.stop>
+          <div class="lab-phone__body">
+            <p class="lab-phone__status" aria-hidden="true"><span>Lab line</span><span>● Connected</span></p>
+            <p class="lab-phone__lead">Say hello</p>
+            <p class="lab-phone__text">I am based in {{ siteMeta.location }} and glad to talk about engineering roles and hard systems problems.</p>
+            <a
+              v-for="way in contactWays"
+              :key="way.id"
+              :href="way.href"
+              :target="way.target"
+              rel="noopener noreferrer"
+              class="lab-phone__call"
+            >
+              <span class="lab-phone__icon" aria-hidden="true">{{ way.sign }}</span>
+              <span>
+                <strong>{{ way.name }}</strong>
+                <span class="lab-phone__detail">{{ way.detail }}</span>
+              </span>
+            </a>
+            <button type="button" class="lab-phone__hang" @click="select(null)">Hang up</button>
+          </div>
+        </div>
+
+        <!-- The shelf's boxes hold the resume (one version per box) and the CV, the fridge is about me, and the gas cylinders are a game. -->
         <LabArchive v-if="opened === 'shelf'" @click.stop @close="select(null)" />
         <LabFridge v-if="opened === 'fridge'" @click.stop @close="select(null)" />
         <LabGasGame v-if="opened === 'gas'" @click.stop @close="select(null)" />
@@ -270,34 +363,6 @@
         </aside>
       </div>
 
-      <div id="lab-list" class="lab__notebook">
-        <p class="lab__notebook-title">
-          Lab notebook · {{ visited.length }} of {{ stations.length }} opened
-          <template v-if="visited.length === stations.length"> · you have seen everything</template>
-        </p>
-        <div class="lab__notebook-bar" aria-hidden="true">
-          <i :style="{ width: `${(visited.length / stations.length) * 100}%` }" />
-        </div>
-        <p class="lab__notebook-note">Everything in the room is listed here. Picking one opens it straight away, with no walking.</p>
-        <button v-if="visited.length" type="button" class="lab__notebook-reset" @click="clearVisited">Clear the notebook</button>
-      </div>
-      <nav class="lab__stations" aria-label="Objects in the lab">
-        <button
-          v-for="entry in stations"
-          :key="entry.id"
-          type="button"
-          class="lab-chip"
-          :class="{ 'lab-chip--on': selected === entry.id, 'lab-chip--seen': visited.includes(entry.id) }"
-          :aria-pressed="selected === entry.id"
-          @click="selected === entry.id ? select(null) : jumpTo(entry.id)"
-        >
-          <span class="lab-chip__object">
-            {{ entry.object }}
-            <span v-if="visited.includes(entry.id)" class="lab-chip__tick" aria-label="opened">✓</span>
-          </span>
-          <span class="lab-chip__holds">{{ entry.eyebrow }}</span>
-        </button>
-      </nav>
     </section>
   </main>
 </template>
@@ -309,11 +374,14 @@
 import { TresCanvas } from "@tresjs/core";
 import { NuxtLink } from "#components";
 import { experience, projects, siteMeta } from "@/data/siteContent";
+import { grantsAndAwards } from "@/data/awards";
 import presentationData from "@/data/presentations.json";
 import publicationData from "@/data/publications.json";
 import { saveViewMode } from "@/composables/useViewMode";
 
 definePageMeta({
+  // The lab fits one screen with nothing below it, so the layout leaves the footer off.
+  hideFooter: true,
   title: "The Lab — Dave Austin",
   description:
     "Dave Austin's work as a lab you can look around: software and data engineering projects, experience, publications, talks and certifications.",
@@ -332,6 +400,8 @@ type StationContent = {
 
 const certificates = ref<Item[]>([]);
 
+// Everything that can be opened and read. The door is left out: it is the way out of the lab.
+const listed = computed(() => stations.value.filter((entry) => entry.id !== "door"));
 const stations = computed<StationContent[]>(() => [
   {
     id: "computer",
@@ -393,26 +463,39 @@ const stations = computed<StationContent[]>(() => [
     more: { label: "All talks and posters", to: "/phd-overview#oral" },
   },
   {
-    id: "certificates",
-    object: "Framed certificates",
-    eyebrow: "Certifications · on the wall",
+    id: "awards",
+    object: "Award plaques",
+    eyebrow: "Awards · on the wall",
+    title: "Grants, fellowships and awards",
+    text: "Recognition from UCF, APS, AVS and NSF, each on its own plaque.",
+    items: [],
+  },
+  {
+    id: "badges",
+    object: "Lanyard rack",
+    eyebrow: "Certifications · badges on hooks",
     title: "Cloud and data certifications",
-    text: "Certifications I hold, with the ones I am working toward listed on the About page.",
+    text: "A badge for each certification I hold, and an empty hook for each one I am working toward.",
     items: certificates.value,
     more: { label: "About me", to: "/about" },
   },
   {
-    id: "door",
-    object: "Door",
-    eyebrow: "Contact · open the door",
+    id: "phone",
+    object: "Phone",
+    eyebrow: "Contact · pick it up",
     title: "Say hello",
     text: `I am based in ${siteMeta.location} and glad to talk about engineering roles and hard systems problems.`,
-    items: [
-      { title: "Email", note: siteMeta.email, href: `mailto:${siteMeta.email}` },
-      { title: "LinkedIn", note: "Profile and messages", href: siteMeta.linkedin },
-      { title: "GitHub", note: "Code", href: siteMeta.github },
-    ],
+    items: [],
   },
+  {
+    id: "door",
+    object: "Door",
+    eyebrow: "Exit · back to the home page",
+    title: "Leave the lab",
+    text: "The way out: back to the standard site.",
+    items: [],
+  },
+
   {
     id: "pendulum",
     object: "Pendulum",
@@ -440,9 +523,9 @@ const stations = computed<StationContent[]>(() => [
   {
     id: "shelf",
     object: "Storage shelf",
-    eyebrow: "Experience · open a box",
-    title: "Experience",
-    text: "One storage box per role, each holding what was built there.",
+    eyebrow: "Resume and CV · open a box",
+    title: "Resume and CV",
+    text: "A storage box for each version of my resume, and one for the full CV.",
     items: [],
   },
   {
@@ -480,6 +563,8 @@ const stations = computed<StationContent[]>(() => [
 ]);
 
 const stage = ref<HTMLElement | null>(null);
+// The room's own view inside the stage. Pointer positions are measured against this.
+const view = ref<HTMLElement | null>(null);
 const supported = ref(false);
 const selected = ref<string | null>(null);
 const hovered = ref<string | null>(null);
@@ -493,7 +578,7 @@ const nearStation = computed(() => stations.value.find((entry) => entry.id === n
 
 // These objects do not use the summary panel. The computer, the papers, the poster board, the
 // certificates and the whiteboard open their own view over the room, and the microscope opens the career scan.
-const ownView = ["computer", "papers", "posters", "certificates", "whiteboard", "door", "stm", "laser", "scope", "shelf", "fridge", "gas", "afm", "pendulum", "beam"];
+const ownView = ["computer", "papers", "posters", "awards", "badges", "whiteboard", "phone", "stm", "laser", "scope", "shelf", "fridge", "gas", "afm", "pendulum", "beam"];
 // Which of those views is showing. It opens a moment after the click, once the camera has moved in.
 const opened = ref<string | null>(null);
 let leaving = 0;
@@ -503,41 +588,77 @@ let opening = 0;
 const sound = useLabSound();
 control.onStep = () => sound.step();
 
-// ----- The notebook: which objects this visitor has opened, remembered on their device -----
+// ----- The notebook: which objects have been opened on this visit -----
+// It is kept only in the page, so refreshing or coming back later starts a fresh notebook.
 const visited = ref<string[]>([]);
 function markVisited(id: string) {
-  if (visited.value.includes(id)) return;
-  visited.value = [...visited.value, id];
-  try {
-    localStorage.setItem("lab-visited", JSON.stringify(visited.value));
-  } catch {
-    // The notebook simply starts empty next time.
-  }
+  if (!visited.value.includes(id)) visited.value = [...visited.value, id];
 }
 function clearVisited() {
   visited.value = [];
-  try {
-    localStorage.removeItem("lab-visited");
-  } catch {
-    // Nothing was stored.
-  }
 }
 
-// ----- Touch: the walk keys as buttons -----
+// ----- Phones: a control stick -----
+// touch: the device's main pointer is a finger. narrow: the window is phone-sized, where the pop-ups
+// open under the room. Either one shows the stick.
 const touch = ref(false);
-const padKeys = [
-  { id: "up", key: "w", sign: "▲", label: "Walk forward" },
-  { id: "left", key: "a", sign: "◀", label: "Turn left" },
-  { id: "right", key: "d", sign: "▶", label: "Turn right" },
-  { id: "down", key: "s", sign: "▼", label: "Walk back" },
-];
-function padDown(key: string) {
-  held.add(key);
+const narrow = ref(false);
+const useStick = computed(() => touch.value || narrow.value);
+const STICK_REACH = 38; // how far the knob travels from the centre, in pixels
+const stickBase = ref<HTMLElement | null>(null);
+const stick = reactive({ x: 0, y: 0 });
+let stickPointer = -1;
+
+function stickStart(event: PointerEvent) {
+  stickPointer = event.pointerId;
+  try {
+    // Keeps the drag attached to the stick when the thumb slides off its edge.
+    stickBase.value?.setPointerCapture(event.pointerId);
+  } catch {
+    // Not every pointer can be captured. The stick still works while the thumb stays on it.
+  }
+  stickMove(event);
+}
+function stickMove(event: PointerEvent) {
+  if (event.pointerId !== stickPointer || !stickBase.value) return;
+  const box = stickBase.value.getBoundingClientRect();
+  let x = event.clientX - (box.left + box.width / 2);
+  let y = event.clientY - (box.top + box.height / 2);
+  const length = Math.hypot(x, y);
+  if (length > STICK_REACH) {
+    x = (x / length) * STICK_REACH;
+    y = (y / length) * STICK_REACH;
+  }
+  stick.x = x;
+  stick.y = y;
+  // A small dead zone in the middle, so a resting thumb does not creep. Beyond it the push is
+  // proportional: a little for a slow walk or turn, all the way for full speed.
+  const part = (value: number) => (Math.abs(value) < 0.18 ? 0 : value);
+  control.move = { x: part(x / STICK_REACH), z: part(y / STICK_REACH) };
+}
+function stickEnd() {
+  stickPointer = -1;
+  stick.x = 0;
+  stick.y = 0;
   readHeld();
 }
-function padUp(key: string) {
-  held.delete(key);
-  readHeld();
+
+// The notebook's drop-down.
+const notesOpen = ref(false);
+const closeNotes = () => (notesOpen.value = false);
+function pickFromNotes(id: string) {
+  closeNotes();
+  if (selected.value === id) select(null);
+  else jumpTo(id);
+}
+
+// The page fills the window exactly, so nothing scrolls: the room takes whatever height is left
+// under the site's navigation and the heading. This measures where the page starts.
+const page = ref<HTMLElement | null>(null);
+function fitPage() {
+  if (!page.value) return;
+  const top = page.value.getBoundingClientRect().top + window.scrollY;
+  page.value.style.setProperty("--lab-top", `${Math.round(top)}px`);
 }
 
 // Opening from the list skips the walk: the scientist is simply there.
@@ -558,14 +679,14 @@ async function startTour() {
   const run = ++tourRun;
   touring.value = true;
   stage.value?.scrollIntoView({ behavior: control.reduced ? "auto" : "smooth", block: "center" });
-  for (let index = 0; index < stations.value.length && run === tourRun; index++) {
-    const id = stations.value[index].id;
+  for (let index = 0; index < listed.value.length && run === tourRun; index++) {
+    const id = listed.value[index].id;
     tourStep.value = index + 1;
     select(id, true);
     // Wait for the scientist to get there and the view to open, then give it a few seconds on screen.
     for (let waited = 0; waited < 12000 && run === tourRun && opened.value !== id; waited += 200) await pause(200);
     if (run !== tourRun) return;
-    await pause(id === "door" ? 4500 : 3800);
+    await pause(3800);
     if (run !== tourRun) return;
     select(null, true);
     await pause(900);
@@ -590,14 +711,24 @@ function select(id: string | null, byTour = false) {
   // The door's links appear once the three scientists have walked in. Every other object opens once
   // the lab's own scientist has walked over and had a look at it.
   const walk = id ? (scene.value?.walkTime(id) ?? 0) * 1000 : 0;
-  const wait = control.reduced ? 0 : id === "door" ? 3200 : control.jump ? 250 : Math.max(800, walk);
+  const wait = control.reduced ? 0 : control.jump ? 250 : Math.max(800, walk);
   // With a full view over the room there is no side panel to make space for, so the object stays centred.
   control.panelShift = id && ownView.includes(id) ? 0 : wide?.matches ? 1 : 0;
+  // The door is the way out. Once the scientist has reached it and it has swung open, the visitor
+  // goes back to the home page, in the standard view so that page does not send them straight back.
+  if (id === "door") {
+    leaving = window.setTimeout(() => {
+      saveViewMode("standard");
+      navigateTo("/");
+    }, wait + (control.reduced ? 0 : 900));
+  }
   if (id && ownView.includes(id)) {
     opening = window.setTimeout(() => {
       opened.value = id;
       markVisited(id);
-      if (id !== "door") sound.open();
+      sound.open();
+      // On a phone the view that opens replaces the room, so bring its top to the top of the screen.
+      if (narrow.value) nextTick(() => stage.value?.scrollIntoView({ behavior: "auto", block: "start" }));
     }, wait);
   }
 }
@@ -612,9 +743,9 @@ const shownProjects = computed(() =>
 // ----- The door: three scientists walk in, each one a way to get in touch -----
 const scene = ref<{ contactAt: (point: { x: number; y: number }) => string | null; walkTime: (id: string) => number } | null>(null);
 const contactWays = [
-  { id: "email", label: `Email · ${siteMeta.email}`, href: `mailto:${siteMeta.email}`, target: undefined },
-  { id: "linkedin", label: "LinkedIn", href: siteMeta.linkedin, target: "_blank" },
-  { id: "github", label: "GitHub", href: siteMeta.github, target: "_blank" },
+  { id: "email", name: "Email", sign: "@", detail: siteMeta.email, label: `Email · ${siteMeta.email}`, href: `mailto:${siteMeta.email}`, target: undefined },
+  { id: "linkedin", name: "LinkedIn", sign: "in", detail: "Profile and messages", label: "LinkedIn", href: siteMeta.linkedin, target: "_blank" },
+  { id: "github", name: "GitHub", sign: "</>", detail: "Code", label: "GitHub", href: siteMeta.github, target: "_blank" },
 ];
 
 function openContact(id: string) {
@@ -655,7 +786,7 @@ function flipPaper(direction: number) {
 }
 
 function pointerAt(event: MouseEvent) {
-  const box = stage.value!.getBoundingClientRect();
+  const box = (view.value ?? stage.value)!.getBoundingClientRect();
   return {
     x: ((event.clientX - box.left) / box.width) * 2 - 1,
     y: -(((event.clientY - box.top) / box.height) * 2 - 1),
@@ -682,7 +813,7 @@ function endLook() {
 
 function onMove(event: PointerEvent) {
   if (looking) {
-    const width = stage.value?.clientWidth || 1000;
+    const width = view.value?.clientWidth || 1000;
     const dx = event.clientX - lookX;
     const dy = event.clientY - lookY;
     lookX = event.clientX;
@@ -701,8 +832,6 @@ function onClick(event: MouseEvent) {
   if (lookedFar) return (lookedFar = false);
   const point = pointerAt(event);
   // A click on one of the scientists opens their link here, while the browser still counts it as the visitor's click.
-  const who = scene.value?.contactAt(point);
-  if (who) return openContact(who);
   control.click = point;
 }
 
@@ -748,6 +877,7 @@ function onKey(event: KeyboardEvent) {
     }
   }
   // The scan handles Escape itself: the first press closes a stop's details, the next closes the scan.
+  if (event.key === "Escape" && notesOpen.value) return closeNotes();
   if (event.key === "Escape" && opened.value !== "stm") select(null);
   if (opened.value === "papers" && event.key === "ArrowRight") flipPaper(1);
   if (opened.value === "papers" && event.key === "ArrowLeft") flipPaper(-1);
@@ -767,6 +897,7 @@ let motion: MediaQueryList | null = null;
 // On narrow screens the panel sits under the room, so the selected object stays centred.
 const readWide = () => (control.panelShift = wide?.matches && !ownView.includes(selected.value ?? "") ? 1 : 0);
 const readMotion = () => (control.reduced = Boolean(motion?.matches));
+const readNarrow = () => (narrow.value = !wide?.matches);
 
 onMounted(async () => {
   saveViewMode("lab");
@@ -777,13 +908,18 @@ onMounted(async () => {
   motion.addEventListener("change", readMotion);
   readWide();
   readMotion();
+  fitPage();
+  window.addEventListener("resize", fitPage);
+  window.addEventListener("click", closeNotes);
   touch.value = window.matchMedia("(pointer: coarse)").matches;
+  narrow.value = !wide?.matches;
+  wide?.addEventListener("change", readNarrow);
   sound.restore();
   try {
-    const stored = JSON.parse(localStorage.getItem("lab-visited") ?? "[]");
-    if (Array.isArray(stored)) visited.value = stored.filter((id) => typeof id === "string");
+    // Earlier versions saved the notebook on the device. Remove what they left behind.
+    localStorage.removeItem("lab-visited");
   } catch {
-    // Start with an empty notebook.
+    // Nothing to remove.
   }
   window.addEventListener("keydown", onKey);
   window.addEventListener("keyup", onKeyUp);
@@ -812,6 +948,8 @@ onBeforeUnmount(() => {
   motion?.removeEventListener("change", readMotion);
   stopTour();
   sound.stop();
+  window.removeEventListener("resize", fitPage);
+  window.removeEventListener("click", closeNotes);
   window.removeEventListener("keydown", onKey);
   window.removeEventListener("keyup", onKeyUp);
   window.removeEventListener("blur", stopWalking);
@@ -862,6 +1000,11 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.lab__view {
+  position: absolute;
+  inset: 0;
+}
+
 .lab__fallback {
   margin: 0;
   padding: 40px 24px;
@@ -881,10 +1024,49 @@ onBeforeUnmount(() => {
 
 button.lab__hint {
   border: 0;
-  font: inherit;
+  /* A button does not pick up the label's type by itself, so it is set here to match the other hints. */
   font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: inherit;
   cursor: pointer;
   pointer-events: auto;
+}
+
+.lab__esc {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 6;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 14px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: #0b100f;
+  color: #e6ece9;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lab__esc:hover {
+  border-color: #3ddc97;
+  color: #3ddc97;
+}
+
+.lab__esc kbd {
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font: inherit;
 }
 
 .lab__sound {
@@ -908,41 +1090,171 @@ button.lab__hint {
   color: #3ddc97;
 }
 
-.lab__pad {
+.lab__stick {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
+  right: 16px;
+  bottom: 16px;
   display: grid;
-  grid-template: "a up b" 52px "left down right" 52px / 52px 52px 52px;
-  gap: 6px;
-  touch-action: none;
-}
-
-.lab__pad-key {
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 12px;
-  background: rgba(8, 12, 11, 0.78);
-  color: #e6ece9;
-  font-size: 1.1rem;
+  place-items: center;
+  width: 124px;
+  height: 124px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: rgba(8, 12, 11, 0.55);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  /* The stick takes the whole gesture, so dragging it never scrolls or zooms the page. */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.lab__pad-key:active {
-  background: #3ddc97;
-  color: #06140e;
+/* Marks for the four directions. */
+.lab__stick::before {
+  content: "▲\A◀    ▶\A▼";
+  position: absolute;
+  white-space: pre;
+  text-align: center;
+  font-size: 0.62rem;
+  line-height: 2.5;
+  letter-spacing: 0.2em;
+  color: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
 }
 
-.lab__pad-key--up { grid-area: up; }
-.lab__pad-key--left { grid-area: left; }
-.lab__pad-key--right { grid-area: right; }
-.lab__pad-key--down { grid-area: down; }
+.lab__stick-knob {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #7af0c0, #3ddc97 55%, #1f8f63);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
 
 .lab__quick {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+/* ----- The notebook drop-down ----- */
+.lab-notes {
+  position: relative;
+}
+
+.lab-notes__list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(70vh, 560px);
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel, var(--bg));
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.lab-notes__note {
+  margin: 4px 8px 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.lab-notes__item {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 0 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lab-notes__item:hover,
+.lab-notes__item--on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.lab-notes__tick {
+  grid-row: 1 / 3;
+  align-self: center;
+  color: var(--muted);
+}
+
+.lab-notes__item--seen .lab-notes__tick {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.lab-notes__object {
+  font-weight: 600;
+}
+
+.lab-notes__holds {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lab-notes__reset {
+  margin: 6px 8px 4px;
+  justify-self: start;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ----- One screen, no scrolling -----
+   On a screen big enough for the pop-ups to sit over the room, the page is exactly as tall as the
+   window under the site's navigation, and the room takes the height that is left. On a phone the
+   pop-ups open under the room, so that layout still scrolls. */
+@media (min-width: 900px) and (min-height: 560px) {
+  .lab {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--lab-top, 65px));
+    padding-bottom: 14px;
+    overflow: hidden;
+  }
+
+  .lab__head {
+    flex: none;
+    align-items: center;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .lab__title {
+    margin: 2px 0;
+    font-size: clamp(1.4rem, 2.4vw, 2rem);
+  }
+
+  .lab__room {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .lab__stage {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
 }
 
 .lab__notebook {
@@ -1202,6 +1514,127 @@ button.lab__hint {
 
   .lab-scan__note {
     display: none;
+  }
+}
+
+/* ----- The phone ----- */
+.lab-phone {
+  position: absolute;
+  inset: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(8, 12, 11, 0.6);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  cursor: default;
+  animation: lab-open 0.25s ease-out;
+}
+
+.lab-phone__body {
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 16px 18px 18px;
+  overflow-y: auto;
+  border: 8px solid #1c2023;
+  border-radius: 30px;
+  background: #f3f5f1;
+  color: #16212a;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.lab-phone__status {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #0b7a53;
+}
+
+.lab-phone__lead {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  line-height: 1.1;
+}
+
+.lab-phone__text {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #3b4a55;
+}
+
+.lab-phone__call {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #c9d0cc;
+  border-radius: 14px;
+  background: #ffffff;
+  color: inherit;
+  text-decoration: none;
+}
+
+.lab-phone__call:hover {
+  border-color: #0b7a53;
+  background: #eef8f2;
+}
+
+.lab-phone__call strong {
+  display: block;
+}
+
+.lab-phone__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  background: #0b7a53;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.lab-phone__detail {
+  font-size: 0.82rem;
+  color: #55615c;
+  overflow-wrap: anywhere;
+}
+
+.lab-phone__hang {
+  justify-self: center;
+  margin-top: 6px;
+  padding: 9px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: #d94a3d;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lab-notes__item--exit {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px;
+}
+
+@media (max-width: 899px) {
+  .lab-phone {
+    position: static;
+    margin-top: 10px;
+    padding: 16px 0;
   }
 }
 
@@ -1592,74 +2025,315 @@ button.lab__hint {
   overflow-y: auto;
 }
 
-/* A frame: dark wood edge, cream mat, the badge in the middle. */
+/* A plaque: a bevelled walnut board carrying a brushed brass plate, engraved, with a screw in each corner. */
 .framed {
   display: flex;
-  padding: 9px;
-  border-radius: 3px;
-  background: linear-gradient(135deg, #3b2a1c, #23180f);
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45);
-  color: #1b1f1d;
+  padding: 16px;
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.09) 0 2px, transparent 2px 9px),
+    linear-gradient(160deg, #6b4226, #3d2413 55%, #54331c);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 220, 170, 0.28),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.45),
+    inset 3px 0 0 rgba(255, 220, 170, 0.1),
+    inset -3px 0 0 rgba(0, 0, 0, 0.3),
+    0 12px 24px rgba(0, 0, 0, 0.5);
+  color: #2a1d08;
   text-decoration: none;
+  transition: transform 0.15s;
 }
 
 a.framed:hover {
-  background: linear-gradient(135deg, #3ddc97, #1f8f63);
+  transform: translateY(-3px);
 }
 
+/* The brass plate. The four small circles are its screws. */
 .framed__mat {
   display: flex;
   flex: 1;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 18px 12px 14px;
-  background: #f7f6f0;
+  padding: 20px 14px 14px;
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 9px 9px, #7a5a1c 0 2.5px, #f3dfa0 3px 4px, transparent 4.5px),
+    radial-gradient(circle at calc(100% - 9px) 9px, #7a5a1c 0 2.5px, #f3dfa0 3px 4px, transparent 4.5px),
+    radial-gradient(circle at 9px calc(100% - 9px), #7a5a1c 0 2.5px, #f3dfa0 3px 4px, transparent 4.5px),
+    radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #7a5a1c 0 2.5px, #f3dfa0 3px 4px, transparent 4.5px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 3px),
+    linear-gradient(135deg, #e9cf86, #c9a44c 45%, #f0dc9c 70%, #b98f3a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 2px 4px rgba(0, 0, 0, 0.45);
   text-align: center;
 }
 
+/* The badge sits in a round recess cut into the plate. */
 .framed__badge {
-  width: 104px;
-  height: 104px;
+  width: 96px;
+  height: 96px;
+  padding: 8px;
+  border-radius: 999px;
+  background: #fbf7ea;
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.35),
+    0 1px 0 rgba(255, 255, 255, 0.5);
   object-fit: contain;
 }
 
+/* Engraved lettering: dark, with a light edge below each stroke. */
 .framed__name {
-  font-weight: 600;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
   font-size: 0.9rem;
   line-height: 1.3;
+  text-shadow: 0 1px 0 rgba(255, 244, 205, 0.7);
 }
 
 .framed__meta {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  color: #5d6661;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #4a3610;
+  text-shadow: 0 1px 0 rgba(255, 244, 205, 0.6);
 }
 
 .framed__verify {
   margin-top: auto;
   padding-top: 4px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #1c3d2c;
+  text-shadow: 0 1px 0 rgba(255, 244, 205, 0.6);
+}
+
+/* An award plaque has no badge image: an engraved star stands in its place, and the year sits at the foot. */
+.framed__seal {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 999px;
+  border: 2px solid #6b5216;
+  color: #4a3610;
+  font-size: 1.5rem;
+  text-shadow: 0 1px 0 rgba(255, 244, 205, 0.7);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+.framed__detail {
+  font-size: 0.74rem;
+  font-style: italic;
+  line-height: 1.35;
+  color: #3a2a0c;
+}
+
+.framed__year {
+  margin-top: auto;
+  padding-top: 6px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 rgba(255, 244, 205, 0.7);
+}
+
+/* ----- The lanyard rack ----- */
+.lab-rack {
+  position: absolute;
+  inset: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 6px solid #1d2422;
+  background: linear-gradient(180deg, #c3cac6, #aab3ae);
+  color: #1c2421;
+  cursor: default;
+  animation: lab-open 0.25s ease-out;
+}
+
+.lab-rack .lab-wall__count {
+  color: #3d4844;
+}
+
+.lab-rack .lab-overlay__close {
+  color: #3d4844;
+}
+
+
+.lab-rack__hooks {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 26px 18px;
+  align-content: start;
+  padding: 12px 28px 24px;
+  overflow-y: auto;
+}
+
+/* Each hook carries its own length of the wooden rail. The lengths join up along a row, so when the
+   hooks wrap onto a second row that row has a rail of its own. */
+.lanyard::before {
+  content: "";
+  align-self: stretch;
+  height: 16px;
+  margin: 0 -9px;
+  background: linear-gradient(180deg, #6b4226, #3d2413);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+}
+
+.lanyard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The strap: two lines meeting in a point, like a lanyard hanging from one hook. */
+.lanyard__strap {
+  width: 56px;
+  height: 74px;
+  margin-top: -4px;
+  background: linear-gradient(to bottom right, transparent calc(50% - 4px), var(--strap) calc(50% - 4px) calc(50% + 4px), transparent calc(50% + 4px)) left / 50% 100% no-repeat,
+    linear-gradient(to bottom left, transparent calc(50% - 4px), var(--strap) calc(50% - 4px) calc(50% + 4px), transparent calc(50% + 4px)) right / 50% 100% no-repeat;
+}
+
+.lanyard--0 { --strap: #1f8f63; }
+.lanyard--1 { --strap: #2f6fb0; }
+.lanyard--2 { --strap: #b0572f; }
+.lanyard--3 { --strap: #7a4fb0; }
+
+.lanyard__clip {
+  width: 14px;
+  height: 16px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #8b9498, #e3e8ea, #8b9498);
+}
+
+.lanyard__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding-bottom: 12px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #fbfbf7;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+  text-align: center;
+  transform-origin: top center;
+  transition: transform 0.2s;
+}
+
+a.lanyard:hover .lanyard__card {
+  transform: rotate(-2deg);
+}
+
+.lanyard__band {
+  align-self: stretch;
+  padding: 6px 0;
+  background: var(--strap);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
   font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.lanyard__badge {
+  width: 92px;
+  height: 92px;
+  margin-top: 6px;
+  object-fit: contain;
+}
+
+.lanyard__name {
+  padding: 0 10px;
+  font-weight: 700;
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+
+.lanyard__meta {
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: #55615c;
+}
+
+.lanyard__verify {
+  font-size: 0.8rem;
+  font-weight: 700;
   color: #0b7a53;
 }
 
-/* Not earned yet: an outline of a frame with the badge faded, so it cannot be mistaken for one held. */
+/* Not earned yet: a bare hook, and under it the outline of the badge that will hang there. */
+.lanyard__hook {
+  width: 12px;
+  height: 26px;
+  margin: -4px 0 44px;
+  border-radius: 0 0 8px 8px;
+  border: 3px solid #6f7a7e;
+  border-top: 0;
+}
+
+.lanyard--empty .lanyard__card {
+  padding-top: 8px;
+  border: 2px dashed rgba(28, 36, 33, 0.35);
+  background: rgba(255, 255, 255, 0.25);
+  box-shadow: none;
+}
+
+.lanyard--empty .lanyard__badge {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+
+.lanyard--empty .lanyard__meta {
+  color: #9a5b00;
+  font-weight: 600;
+}
+
+@media (max-width: 899px) {
+  .lab-rack {
+    position: static;
+    margin-top: 10px;
+  }
+}
+
+/* Not earned yet: a bare board with a blank steel plate, so it cannot be mistaken for one held. */
 .framed--empty {
-  background: transparent;
+  background: rgba(236, 241, 237, 0.04);
   border: 2px dashed rgba(236, 241, 237, 0.3);
   box-shadow: none;
-  padding: 7px;
+  padding: 14px;
 }
 
 .framed--empty .framed__mat {
-  background: rgba(236, 241, 237, 0.05);
+  background: linear-gradient(135deg, rgba(236, 241, 237, 0.1), rgba(236, 241, 237, 0.04));
+  box-shadow: none;
   color: #b4c0ba;
 }
 
 .framed--empty .framed__badge {
+  background: rgba(236, 241, 237, 0.08);
+  box-shadow: none;
   filter: grayscale(1);
-  opacity: 0.4;
+  opacity: 0.45;
+}
+
+.framed--empty .framed__name,
+.framed--empty .framed__meta {
+  text-shadow: none;
 }
 
 .framed--empty .framed__meta {
@@ -1906,11 +2580,41 @@ a.framed:hover {
     border: 0;
   }
 
-  .lab__stage :deep(canvas),
-  .lab__stage > :first-child {
-    height: 56vh !important;
+  /* While something is open, it takes the room's place. The room comes back when it is closed. */
+  .lab__stage--reading .lab__view {
+    display: none;
+  }
+
+  .lab__back {
+    position: sticky;
+    top: 70px;
+    z-index: 8;
+    display: block;
+    width: 100%;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel, var(--bg));
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+  }
+
+  .lab__stage {
+    scroll-margin-top: 76px;
+  }
+
+  .lab__view {
+    position: relative;
+    inset: auto;
+    height: 56vh;
     min-height: 320px;
+    overflow: hidden;
     border-radius: var(--radius);
+    background: #0a0e0d;
   }
 
   .lab-panel {

@@ -41,6 +41,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { useLoop, useTres } from "@tresjs/core";
 import presentationData from "@/data/presentations.json";
 import publicationData from "@/data/publications.json";
+import { grantsAndAwards } from "@/data/awards";
 
 const props = defineProps<{
   // Id of the object the camera should move to, or null for the whole room.
@@ -315,13 +316,20 @@ type Station = {
 };
 const stations: Station[] = [];
 
+// A label is a pill sized to its own text, however long, so the words never run past its ends.
+const measure = document.createElement("canvas").getContext("2d")!;
+const LABEL_FONT = "500 40px 'Geist Mono', ui-monospace, Menlo, monospace";
 function makeLabel(text: string) {
-  const texture = drawn(512, 112, (ctx) => {
-    ctx.font = "500 40px 'Geist Mono', ui-monospace, Menlo, monospace";
-    const width = Math.min(480, ctx.measureText(text.toUpperCase()).width + 56);
+  const words = text.toUpperCase();
+  measure.font = LABEL_FONT;
+  // The mono font may still be loading, in which case a wider fallback is drawn: allow for that.
+  const textWidth = Math.max(measure.measureText(words).width, words.length * 25);
+  const width = Math.ceil(textWidth + 76);
+  const texture = drawn(width + 16, 112, (ctx) => {
+    ctx.font = LABEL_FONT;
     ctx.fillStyle = "rgba(8, 12, 11, 0.86)";
     ctx.beginPath();
-    ctx.roundRect(256 - width / 2, 20, width, 72, 36);
+    ctx.roundRect(8, 20, width, 72, 36);
     ctx.fill();
     ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
     ctx.lineWidth = 2;
@@ -329,10 +337,12 @@ function makeLabel(text: string) {
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text.toUpperCase(), 256, 58);
+    // Squeezed to fit as a last resort, if the fallback font turns out wider still.
+    ctx.fillText(words, 8 + width / 2, 58, width - 44);
   });
   const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false, color: LABEL_IDLE.clone() }));
-  sprite.scale.set(2.3, 0.5, 1);
+  // Half a metre tall, and as wide as the pill needs.
+  sprite.scale.set((0.5 * (width + 16)) / 112, 0.5, 1);
   sprite.renderOrder = 10;
   return sprite;
 }
@@ -381,9 +391,16 @@ const whiteboardFrame = solid("#c4c9cb", { roughness: 0.35, metalness: 0.8 });
   box(group, [2.7, 1.7, 0.08], [-5.6, 2.75, WALL_Z + 0.04], solid("#b08a5c", { roughness: 0.7 }));
   box(group, [2.54, 1.54, 0.04], [-5.6, 2.75, WALL_Z + 0.09], corkBoard);
   const tints = ["#3ddc97", "#4db8ff", "#ffb020"];
+  // The three sheets pinned to the board in the room, chosen by title from the full list of talks and posters.
+  const everything = [...presentationData.oral, ...presentationData.poster];
+  const boardSheets = [
+    "Molecular Interactions at Organic-Inorganic Interfaces: Formation of Kagome-like Lattices",
+    "Water-Gas Shift Reaction Mechanisms on Ligand Coordinated Pt-Single Atom Catalyst: insights from DFT",
+    "The use of high-performance computers in studying chemical reactions and novel structure formation on surfaces",
+  ].map((title) => everything.find((item) => item.title.trim().toLowerCase() === title.toLowerCase()));
   tints.forEach((tint, index) => {
-    // Each sheet is one of the real posters: its title, where it was shown and when.
-    const shown = presentationData.poster[index];
+    // Each sheet is one of the real talks: its title, where it was shown and when.
+    const shown = boardSheets[index];
     const poster = drawn(384, 576, (ctx) => {
       ctx.fillStyle = "#f3f5f1";
       ctx.fillRect(0, 0, 384, 576);
@@ -668,27 +685,66 @@ function drawScreen(elapsed: number) {
 }
 drawScreen(0);
 
-// --- Framed certificates above the desk ---
+// --- Award plaques on the wall ---
 {
-  const group = station("certificates", "Certifications", [0.7, 4.0, WALL_Z + 0.1], [2.5, 0.85, 0.2], 4.2);
+  const group = station("awards", "Awards", [0.7, 4.0, WALL_Z + 0.1], [2.5, 0.85, 0.2], 4.2);
+  // The three plaques on the wall in the room, chosen by name. The full list opens when the wall is used.
+  const wallAwards = ["UCF Order of the Pegasus", "AVS NSTD Graduate Student", "Resolv Cluster International Research Fellowship"].map((name) =>
+    grantsAndAwards.find((award) => award.name === name)
+  );
   const tints = ["#ffb020", "#4db8ff", "#3ddc97"];
   tints.forEach((tint, index) => {
     const x = -0.1 + index * 0.8;
-    box(group, [0.68, 0.82, 0.05], [x, 4.0, WALL_Z + 0.03], solid("#3b2c20", { roughness: 0.5 }));
+    // A plaque: a walnut board with a bevelled edge, and an engraved brass plate screwed to it.
+    box(group, [0.68, 0.82, 0.05], [x, 4.0, WALL_Z + 0.03], solid("#3d2413", { roughness: 0.45 }));
+    box(group, [0.62, 0.76, 0.02], [x, 4.0, WALL_Z + 0.06], solid("#5c391f", { roughness: 0.4 }));
     const certificate = drawn(256, 320, (ctx) => {
-      ctx.fillStyle = "#f4f5f0";
+      const brass = ctx.createLinearGradient(0, 0, 256, 320);
+      brass.addColorStop(0, "#e9cf86");
+      brass.addColorStop(0.45, "#c9a44c");
+      brass.addColorStop(0.7, "#f0dc9c");
+      brass.addColorStop(1, "#b98f3a");
+      ctx.fillStyle = brass;
       ctx.fillRect(0, 0, 256, 320);
-      ctx.fillStyle = tint;
+      // Brushed lines across the metal.
+      ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+      for (let line = 0; line < 320; line += 3) ctx.fillRect(0, line, 256, 1);
+      // The seal: a ring in the badge's colour around an engraved star.
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 12;
       ctx.beginPath();
-      ctx.arc(128, 96, 52, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#f4f5f0";
+      ctx.arc(128, 92, 46, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "#4a3610";
       ctx.beginPath();
-      ctx.arc(128, 96, 32, 0, Math.PI * 2);
+      for (let spike = 0; spike < 10; spike++) {
+        const radius = spike % 2 ? 12 : 28;
+        const angle = (spike / 10) * Math.PI * 2 - Math.PI / 2;
+        ctx.lineTo(128 + Math.cos(angle) * radius, 92 + Math.sin(angle) * radius);
+      }
       ctx.fill();
-      textLines(ctx, 48, 190, 160, 5, "#8a938e", 20);
+      // The award's name and year, engraved.
+      const award = wallAwards[index];
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.font = "700 21px Georgia, 'Times New Roman', serif";
+      const nameEnd = wrapText(ctx, award?.name ?? "", 128, 158, 212, 25, 4);
+      ctx.font = "700 18px Georgia, 'Times New Roman', serif";
+      ctx.fillText(award?.period ?? "", 128, Math.max(nameEnd + 8, 268), 212);
+      // A screw in each corner.
+      for (const [sx, sy] of [[16, 16], [240, 16], [16, 304], [240, 304]]) {
+        ctx.fillStyle = "#7a5a1c";
+        ctx.beginPath();
+        ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f3dfa0";
+        ctx.fillRect(sx - 5, sy - 1, 10, 2);
+      }
     });
-    picture(group, [0.58, 0.72], [x, 4.0, WALL_Z + 0.06], certificate);
+    const plate = picture(group, [0.5, 0.64], [x, 4.0, WALL_Z + 0.072], certificate);
+    // Polished metal, so it catches the room's light.
+    (plate.material as MeshStandardMaterial).metalness = 0.75;
+    (plate.material as MeshStandardMaterial).roughness = 0.32;
   });
 }
 
@@ -810,10 +866,8 @@ stations[stations.length - 1].group.position.x = -0.3;
 const DOOR_X = 6.9;
 const doorLeaf = new Group();
 {
-  const group = station("door", "Contact", [DOOR_X, 1.6, WALL_Z + 0.1], [1.5, 3.2, 0.25], 5.6);
-  // When the door is open the camera frames the doorway and the three visitors beside it.
-  stations[stations.length - 1].width = 5.4;
-  stations[stations.length - 1].aim = new Vector3(DOOR_X - 0.15, 1.0, WALL_Z + 0.1);
+  // The door is the way out of the lab: using it goes back to the home page.
+  const group = station("door", "Exit", [DOOR_X, 1.6, WALL_Z + 0.1], [1.5, 3.2, 0.25], 5.6);
   box(group, [1.4, 2.9, 0.06], [DOOR_X, 1.45, WALL_Z + 0.03], solid("#d5d9d7", { roughness: 0.5 }));
   picture(group, [1.2, 2.75], [DOOR_X, 1.4, WALL_Z + 0.065], drawn(64, 128, (ctx) => {
     const light = ctx.createLinearGradient(0, 0, 0, 128);
@@ -835,7 +889,7 @@ const doorLeaf = new Group();
     ctx.font = "600 38px 'Geist Mono', ui-monospace, Menlo, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("SAY HELLO", 128, 38);
+    ctx.fillText("EXIT", 128, 38);
   });
   picture(group, [0.9, 0.25], [DOOR_X, 3.08, WALL_Z + 0.08], sign, true);
 }
@@ -997,7 +1051,7 @@ function visitor(id: string, name: string, glyph: string, stand: [number, number
   root.add(hit);
 
   const label = makeLabel(name);
-  label.scale.set(1.75, 0.38, 1);
+  label.scale.multiplyScalar(0.76);
   (label.material as SpriteMaterial).opacity = 0;
   root.add(label);
 
@@ -1015,7 +1069,7 @@ const VIEWING_SPOTS: Record<string, [number, number]> = {
   papers: [-6.3, WALL_Z + 2.45],
   whiteboard: [-1.75, WALL_Z + 1.35],
   computer: [1.75, WALL_Z + 2.6],
-  certificates: [0.7, WALL_Z + 1.5],
+  awards: [0.7, WALL_Z + 1.5],
   stm: [5.15, WALL_Z + 2.85],
 };
 // Furniture that belongs to an object is noted in the same back-wall coordinates the object is built
@@ -1144,7 +1198,8 @@ benchBlocks.push(["computer", CHAIR_X - 0.26, CHAIR_X + 0.26, CHAIR_Z - 0.25, CH
 // At the microscope they stand at its monitor, a little to one side so the image stays in view.
 VIEWING_SPOTS.stm = [STM_SCREEN[0] + 0.42, WALL_Z + 2.95];
 VIEWING_SPOTS.papers = [-5.55, WALL_Z + 2.12];
-const ACTIONS: Record<string, { kind: "sit" | "peer" | "pick"; seconds: number }> = {
+const ACTIONS: Record<string, { kind: "sit" | "peer" | "pick" | "call"; seconds: number }> = {
+  phone: { kind: "call", seconds: 0.9 },
   computer: { kind: "sit", seconds: 0.9 },
   papers: { kind: "pick", seconds: 1.8 },
 };
@@ -1246,10 +1301,128 @@ let pendulumArm: Group | null = null;
   VIEWING_SPOTS.beam = [X + 0.45, WALL_Z + 2.0];
 }
 
+// --- Wall phone: contact ---
+// A phone on the wall to the right of the computer. The scientist lifts the handset to make contact.
+let wallHandset: Mesh | null = null;
+const handsetShape = () => {
+  const handset = new Group();
+  const plastic = solid("#1c2023", { roughness: 0.4 });
+  box(handset, [0.07, 0.3, 0.05], [0, 0, 0], plastic);
+  box(handset, [0.085, 0.085, 0.075], [0, 0.125, 0.012], plastic);
+  box(handset, [0.085, 0.085, 0.075], [0, -0.125, 0.012], plastic);
+  return handset;
+};
+{
+  const X = 90;
+  const group = station("phone", "Contact", [X, 1.55, WALL_Z + 0.12], [0.9, 1.1, 0.3], 3.6);
+  VIEWING_SPOTS.phone = [X - 0.15, WALL_Z + 1.15];
+  box(group, [0.34, 0.5, 0.07], [X, 1.55, WALL_Z + 0.035], solid("#e3e6e4", { roughness: 0.4 }));
+  // Keypad and a small lit display.
+  picture(group, [0.2, 0.24], [X + 0.03, 1.47, WALL_Z + 0.072], drawn(160, 192, (ctx) => {
+    ctx.fillStyle = "#cfd4d2";
+    ctx.fillRect(0, 0, 160, 192);
+    ctx.fillStyle = "#3a4246";
+    for (let key = 0; key < 12; key++) {
+      ctx.beginPath();
+      ctx.roundRect(14 + (key % 3) * 46, 12 + Math.floor(key / 3) * 44, 38, 34, 7);
+      ctx.fill();
+    }
+  }));
+  box(group, [0.2, 0.06, 0.012], [X + 0.03, 1.68, WALL_Z + 0.076], new MeshBasicMaterial({ color: "#3ddc97" }));
+  // The handset on its cradle, and the coiled cord hanging below.
+  const onCradle = handsetShape();
+  onCradle.position.set(X - 0.12, 1.55, WALL_Z + 0.1);
+  group.add(onCradle);
+  wallHandset = onCradle as unknown as Mesh;
+  for (let loop = 0; loop < 6; loop++) {
+    const coil = new Mesh(new TorusGeometry(0.022, 0.006, 6, 14), solid("#1c2023", { roughness: 0.6 }));
+    coil.position.set(X - 0.12 + Math.sin(loop * 0.9) * 0.012, 1.34 - loop * 0.04, WALL_Z + 0.09);
+    coil.rotation.x = Math.PI / 2;
+    group.add(coil);
+  }
+  // A small "contact" sign above it.
+  picture(group, [0.5, 0.14], [X, 1.95, WALL_Z + 0.02], drawn(250, 70, (ctx) => {
+    ctx.fillStyle = "#0d2219";
+    ctx.fillRect(0, 0, 250, 70);
+    ctx.fillStyle = "#3ddc97";
+    ctx.font = "600 32px 'Geist Mono', ui-monospace, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SAY HELLO", 125, 37);
+  }), true);
+}
+
+// --- Lanyard rack: certifications as ID badges ---
+// A rail of hooks on the wall. Each certification held is a badge on a lanyard. Each one still being
+// worked toward is an empty hook. The list is the site's own certifications file, read when the room loads.
+{
+  const X = 80;
+  const group = station("badges", "Certifications", [X, 1.5, WALL_Z + 0.12], [2.2, 1.3, 0.25], 4.2);
+  VIEWING_SPOTS.badges = [X, WALL_Z + 1.5];
+  box(group, [2.1, 0.09, 0.03], [X, 2.0, WALL_Z + 0.015], solid("#5c391f", { roughness: 0.45 }));
+  const strapTints = ["#1f8f63", "#2f6fb0", "#b0572f", "#7a4fb0"];
+  const hang = (held: { name: string; image?: string }[], waiting: number) => {
+    const total = Math.max(1, held.length + waiting);
+    const gap = Math.min(0.3, 1.9 / total);
+    for (let hook = 0; hook < total; hook++) {
+      const x = X - ((total - 1) * gap) / 2 + hook * gap;
+      // The hook: a peg sticking out of the rail.
+      tube(group, 0.014, 0.09, [x, 2.0, WALL_Z + 0.07], steel, "z");
+      if (hook >= held.length) continue;
+      // The lanyard: two straps down to a clip, then the badge.
+      const strap = solid(strapTints[hook % strapTints.length], { roughness: 0.9 });
+      for (const side of [-1, 1]) {
+        const half = box(group, [0.016, 0.36, 0.006], [x + side * 0.03, 1.82, WALL_Z + 0.1], strap);
+        half.rotation.z = side * 0.17;
+      }
+      box(group, [0.03, 0.035, 0.012], [x, 1.635, WALL_Z + 0.1], steelDark);
+      const cert = held[hook];
+      const canvas = document.createElement("canvas");
+      canvas.width = 200;
+      canvas.height = 280;
+      const ctx = canvas.getContext("2d")!;
+      const texture = new CanvasTexture(canvas);
+      texture.colorSpace = SRGBColorSpace;
+      const draw = (emblem?: HTMLImageElement) => {
+        ctx.fillStyle = "#fbfbf7";
+        ctx.fillRect(0, 0, 200, 280);
+        ctx.fillStyle = strapTints[hook % strapTints.length];
+        ctx.fillRect(0, 0, 200, 40);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "700 20px 'Geist Mono', ui-monospace, Menlo, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("CERTIFIED", 100, 21);
+        if (emblem) ctx.drawImage(emblem, 40, 52, 120, 120);
+        ctx.fillStyle = "#1c2421";
+        ctx.font = "700 17px 'Geist', system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        wrapText(ctx, cert.name, 14, 184, 172, 21, 4);
+        texture.needsUpdate = true;
+      };
+      draw();
+      if (cert.image) {
+        const emblem = new Image();
+        emblem.onload = () => draw(emblem);
+        emblem.src = `/images/${cert.image}`;
+      }
+      const card = picture(group, [0.2, 0.28], [x, 1.47, WALL_Z + 0.105], texture);
+      card.castShadow = true;
+      box(group, [0.21, 0.29, 0.006], [x, 1.47, WALL_Z + 0.1], solid("#dfe3e1", { roughness: 0.4 }));
+    }
+  };
+  fetch("/images/certs.json")
+    .then((response) => response.json())
+    .then((data) => hang(data.have ?? [], (data.next?.length ?? 0) + (data.want?.length ?? 0)))
+    // Without the list the rack is simply shown with bare hooks.
+    .catch(() => hang([], 6));
+}
+
 // --- The shelf, the gas cylinders and the fridge ---
 // These were built with the room, as scenery. Each gets a click box, outline and label here, laid out
 // against the back wall like every other object, then moved onto the scenery it belongs to below.
-station("shelf", "Experience", [20, 1.2, WALL_Z + 0.3], [2.4, 2.4, 0.6], 5.2);
+station("shelf", "Resume & CV", [20, 1.2, WALL_Z + 0.3], [2.4, 2.4, 0.6], 5.2);
 VIEWING_SPOTS.shelf = [20, WALL_Z + 1.5];
 station("gas", "Gas laws · game", [30, 0.85, WALL_Z + 0.3], [1.3, 1.7, 0.55], 4.2);
 VIEWING_SPOTS.gas = [30, WALL_Z + 1.45];
@@ -1262,7 +1435,11 @@ VIEWING_SPOTS.fridge = [40, WALL_Z + 1.75];
 const PLACES: Record<string, { from: number; to: [number, number]; turn: number }> = {
   // No object sits above or in front of another, so the scientist can walk right up to each one.
   whiteboard: { from: -2.5, to: [-6.6, WALL_Z], turn: 0 },
-  certificates: { from: 0.7, to: [-2.9, WALL_Z], turn: 0 },
+  awards: { from: 0.7, to: [-2.9, WALL_Z], turn: 0 },
+  // The phone is on the back wall between the computer desk and the door.
+  phone: { from: 90, to: [4.55, WALL_Z], turn: 0 },
+  // The lanyard rack hangs on the right wall, just past the gas cylinders.
+  badges: { from: 80, to: [SIDE_X, 0.15], turn: -Math.PI / 2 },
   computer: { from: 0.7, to: [1.7, WALL_Z], turn: 0 },
   posters: { from: -5.6, to: [-SIDE_X, 0.2], turn: Math.PI / 2 },
   papers: { from: -5.6, to: [-SIDE_X, 3.9], turn: Math.PI / 2 },
@@ -1297,19 +1474,28 @@ for (const entry of stations) {
   const centre = moved(entry.id, entry.centre.x, entry.centre.z);
   entry.centre.set(centre[0], entry.centre.y, centre[1]);
 }
-// The certificates were built high up, above the desk. On their own stretch of wall they hang at eye level.
+// The plaques were built high up, above the desk. On their own stretch of wall they hang at eye level.
 {
-  const certificates = stations.find((entry) => entry.id === "certificates")!;
-  certificates.place.position.y = -1.75;
-  certificates.centre.y -= 1.75;
+  const awards = stations.find((entry) => entry.id === "awards")!;
+  awards.place.position.y = -1.75;
+  awards.centre.y -= 1.75;
 }
+// At the door they stand facing it, just clear of the leaf as it swings open.
+VIEWING_SPOTS.door = [DOOR_X - 0.1, WALL_Z + 1.9];
 for (const id of Object.keys(VIEWING_SPOTS)) VIEWING_SPOTS[id] = moved(id, ...VIEWING_SPOTS[id]);
+// Every object must have exactly one spot the scientist uses it from, however they got there:
+// a click, the E key, the list or the tour. A missing one is a mistake in this file.
+for (const entry of stations) {
+  if (!VIEWING_SPOTS[entry.id]) console.warn(`Lab: "${entry.id}" has no spot for the scientist to stand at.`);
+}
 // Where the scientist looks at an object, when that is not its centre.
 const LOOK_AT: Record<string, Vector3> = {};
 {
   const [x, z] = moved("stm", STM_SCREEN[0], STM_SCREEN[2]);
   LOOK_AT.stm = new Vector3(x, STM_SCREEN[1], z);
 }
+// At the door they watch the doorway the visitors come through.
+LOOK_AT.door = new Vector3(DOOR_X, 1.5, WALL_Z);
 for (const id of Object.keys(APPROACH)) APPROACH[id] = moved(id, ...APPROACH[id]);
 for (const [id, minX, maxX, minZ, maxZ] of benchBlocks) {
   const [ax, az] = moved(id, minX, minZ);
@@ -1321,7 +1507,7 @@ stations.find((entry) => entry.id === "stm")!.group.add(sampleLight);
 // The middle of the room, clear of everything against the walls. Walks that cannot go straight cross it.
 const CLEAR = { minX: -SIDE_X + 3.4, maxX: SIDE_X - 3.4, minZ: WALL_Z + 3.4, maxZ: FRONT_Z - 3.4 };
 
-for (const [id, aimY, distance] of [["posters", 1.9, 5.6], ["whiteboard", 1.9, 5.6], ["certificates", 1.7, 5.6]] as const) {
+for (const [id, aimY, distance] of [["posters", 1.9, 5.6], ["whiteboard", 1.9, 5.6], ["awards", 1.7, 5.6]] as const) {
   const entry = stations.find((item) => item.id === id)!;
   entry.aim = new Vector3(entry.centre.x, aimY, entry.centre.z);
   entry.distance = distance;
@@ -1350,10 +1536,11 @@ picture(resident.upper, [0.13, 0.055], [0.085, 1.3 - WAIST, 0.118], drawn(208, 8
 
 // ----- A colleague -----
 // Another scientist stands in the room. Walk up to them and they say something useful about the lab.
-const COLLEAGUE = new Vector3(2.7, 0, WALL_Z + 8.7);
+// They stand to the left of the computer desk, between it and the award plaques.
+const COLLEAGUE = new Vector3(-0.85, 0, WALL_Z + 1.0);
 const colleague = person("#e2b48f", "#8a4b2a", "#ffb020", false);
 colleague.group.position.copy(COLLEAGUE);
-colleague.group.rotation.y = Math.PI;
+colleague.group.rotation.y = 0;
 root.add(colleague.group);
 blocks(COLLEAGUE.x - 0.25, COLLEAGUE.x + 0.25, COLLEAGUE.z - 0.25, COLLEAGUE.z + 0.25);
 const COLLEAGUE_LINES = [
@@ -1361,7 +1548,7 @@ const COLLEAGUE_LINES = [
   "The microscope on the right wall is a scan of Dave's career.",
   "Five of these benches are physics games. Try the laser table.",
   "The storage shelf holds every job. The fridge is about Dave.",
-  "Want to get in touch? Open the door at the back.",
+  "Want to get in touch? Pick up the phone, right of the computer.",
 ];
 function speech(text: string) {
   const texture = drawn(1024, 200, (ctx) => {
@@ -1401,7 +1588,13 @@ heldPaper.visible = false;
 resident.elbows[1].add(heldPaper);
 // 0 standing normally, 1 fully into the action for the selected object.
 let acting = 0;
-let actingKind: "sit" | "peer" | "pick" | null = null;
+let actingKind: "sit" | "peer" | "pick" | "call" | null = null;
+// The handset in their hand while they are on the phone. The one on the wall is hidden meanwhile.
+const heldHandset = handsetShape();
+heldHandset.position.set(0, -0.3, 0.03);
+heldHandset.rotation.x = 0.3;
+heldHandset.visible = false;
+resident.elbows[1].add(heldHandset);
 resident.group.position.copy(HOME);
 root.add(resident.group);
 const residentGoal = new Vector3().copy(HOME);
@@ -1434,6 +1627,17 @@ const labelAt = new Vector3();
 function blocked(x: number, z: number) {
   if (Math.abs(x) > SIDE_X - BODY || z < WALL_Z + BODY || z > FRONT_Z - BODY) return true;
   return obstacles.some(([minX, maxX, minZ, maxZ]) => x > minX - BODY && x < maxX + BODY && z > minZ - BODY && z < maxZ + BODY);
+}
+
+// True when a point is inside a piece of furniture. The camera uses this to keep out of benches.
+// except: the object being looked at, whose own furniture the camera may stand close to.
+function insideFurniture(x: number, z: number, except: string | null) {
+  const own = except ? stations.find((entry) => entry.id === except) : undefined;
+  return obstacles.some(([minX, maxX, minZ, maxZ]) => {
+    if (x < minX - 0.2 || x > maxX + 0.2 || z < minZ - 0.2 || z > maxZ + 0.2) return false;
+    // Furniture that belongs to the object in view does not count.
+    return !(own && own.centre.x > minX - 0.4 && own.centre.x < maxX + 0.4 && own.centre.z > minZ - 0.4 && own.centre.z < maxZ + 0.4);
+  });
 }
 
 // True when a straight walk between two points meets no furniture. The ends themselves are not
@@ -1615,6 +1819,7 @@ let lastCamera: any = null;
 // Seconds since the door was opened. It runs backwards when the door closes, so the visitors walk out again.
 let doorClock = 0;
 const WALK_SECONDS = 1.5;
+const VISITORS_COME_IN = false;
 const step = new Vector3();
 
 function visitorUnder(point: { x: number; y: number }, camera: any) {
@@ -1713,7 +1918,9 @@ onBeforeRender(({ delta, elapsed }) => {
   doorLeaf.rotation.y = 1.85 * swing * swing * (3 - 2 * swing);
   for (const entry of visitors) {
     // 0 in the corridor, 1 standing in the room. The path goes straight through the doorway, then turns aside.
-    const walked = Math.min(1, Math.max(0, (doorClock - 0.35 - entry.delay) / WALK_SECONDS));
+    // The three contact scientists used to come in through this door. Contact is now the phone, so
+    // they stay out in the corridor, out of sight. Set VISITORS_COME_IN to true to bring them back.
+    const walked = VISITORS_COME_IN ? Math.min(1, Math.max(0, (doorClock - 0.35 - entry.delay) / WALK_SECONDS)) : 0;
     entry.arrived = walked;
     if (walked < 0.45) step.lerpVectors(CORRIDOR, THRESHOLD, walked / 0.45);
     else step.lerpVectors(THRESHOLD, entry.stand, (walked - 0.45) / 0.55);
@@ -1848,6 +2055,11 @@ onBeforeRender(({ delta, elapsed }) => {
     let elbow = -0.12;
     let nod = 0;
     heldPaper.visible = false;
+    let oneArm = false;
+    // The handset is in the hand from the moment it leaves the cradle.
+    const onThePhone = actingKind === "call" && acting > 0.45;
+    heldHandset.visible = onThePhone;
+    if (wallHandset) wallHandset.visible = !onThePhone;
     if (actingKind === "sit") {
       // Hips down to the seat, thighs level, hands to the keyboard.
       sink = 0.31 * eased;
@@ -1861,6 +2073,14 @@ onBeforeRender(({ delta, elapsed }) => {
       bend = 0.72 * eased;
       shoulder = -0.35 * eased;
       nod = -0.25 * eased;
+    } else if (actingKind === "call") {
+      // The right arm lifts the handset from the wall up to the ear. The left arm stays down.
+      oneArm = true;
+      const reach = Math.sin(Math.PI * Math.min(1, acting / 0.5) * 0.5);
+      const toEar = Math.max(0, Math.min(1, (acting - 0.5) / 0.5));
+      shoulder = -1.2 * reach * (1 - toEar) - 0.75 * toEar;
+      elbow = -0.12 - 0.5 * reach * (1 - toEar) - 2.15 * toEar;
+      nod = -0.05 * toEar;
     } else if (actingKind === "pick") {
       // Reach down to the stack, then straighten up holding a paper and read it.
       // The table top is at 1.05, so the hands have to come up over its edge and out above the stack.
@@ -1883,8 +2103,9 @@ onBeforeRender(({ delta, elapsed }) => {
       resident.legs[index].rotation.x = swing * 0.38 + thigh;
       resident.knees[index].rotation.x = Math.max(0, -swing) * 0.5 - thigh;
       // Arms swing against the legs.
-      resident.arms[index].rotation.x = -swing * 0.35 + shoulder;
-      resident.elbows[index].rotation.x = elbow;
+      const working = !oneArm || index === 1;
+      resident.arms[index].rotation.x = -swing * 0.35 + (working ? shoulder : 0);
+      resident.elbows[index].rotation.x = working ? elbow : -0.12;
     }
     // Walking, they face where they are going. At a selected object they face it and tilt their head
     // at it. Standing idle they keep the way they were facing.
@@ -1947,12 +2168,19 @@ onBeforeRender(({ delta, elapsed }) => {
     // The distances were set for a narrower lens, so they are scaled to frame the object the same way.
     const distance = Math.max(target.distance * 0.7, fit);
     const aim = target.aim ?? target.centre;
-    // Straight out from the object's wall, and never outside the room.
-    cameraGoal.set(
-      Math.max(-SIDE_X + 0.4, Math.min(SIDE_X - 0.4, aim.x + Math.sin(target.turn) * distance)),
-      aim.y + 0.5,
-      Math.max(WALL_Z + 0.4, Math.min(FRONT_Z - 0.4, aim.z + Math.cos(target.turn) * distance))
-    );
+    // Straight out from the object's wall, never outside the room, and never inside another piece of
+    // furniture: on a narrow screen the camera has to stand a long way back, which can put it in the
+    // bench next door. If so it comes in closer until it is standing on clear floor.
+    let out = distance;
+    let camX = 0;
+    let camZ = 0;
+    for (;;) {
+      camX = Math.max(-SIDE_X + 0.4, Math.min(SIDE_X - 0.4, aim.x + Math.sin(target.turn) * out));
+      camZ = Math.max(WALL_Z + 0.4, Math.min(FRONT_Z - 0.4, aim.z + Math.cos(target.turn) * out));
+      if (out <= 1.8 || !insideFurniture(camX, camZ, target.id)) break;
+      out -= 0.25;
+    }
+    cameraGoal.set(camX, aim.y + 0.5, camZ);
     lookGoal.set(aim.x, aim.y + 0.1, aim.z);
   } else {
     // Over the shoulder: the camera rides just behind and above the scientist and looks the way they
@@ -1961,8 +2189,16 @@ onBeforeRender(({ delta, elapsed }) => {
     // Near a wall there is no room behind them, so the camera stops a metre short of the wall, clear
     // of what stands against it, and rises to look down over their head instead.
     const KEEP = 1.1;
-    const camX = Math.max(-SIDE_X + KEEP, Math.min(SIDE_X - KEEP, at.x - forward.x * 2.9));
-    const camZ = Math.max(WALL_Z + KEEP, Math.min(FRONT_Z - KEEP, at.z - forward.z * 2.9));
+    let behind = 2.9;
+    let camX = 0;
+    let camZ = 0;
+    // If the spot behind them is inside a bench, the camera comes in closer until it is clear.
+    for (;;) {
+      camX = Math.max(-SIDE_X + KEEP, Math.min(SIDE_X - KEEP, at.x - forward.x * behind));
+      camZ = Math.max(WALL_Z + KEEP, Math.min(FRONT_Z - KEEP, at.z - forward.z * behind));
+      if (behind <= 0.4 || !insideFurniture(camX, camZ, null)) break;
+      behind -= 0.25;
+    }
     const room = Math.hypot(camX - at.x, camZ - at.z);
     cameraGoal.set(camX, 2.25 + Math.max(0, 2.9 - room) * 0.55, camZ);
     lookGoal.set(at.x + forward.x * 3, 1.3 + lookTilt * 3, at.z + forward.z * 3);

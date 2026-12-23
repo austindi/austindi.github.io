@@ -17,7 +17,9 @@ export function useLabSound() {
       master.gain.value = 0.9;
       master.connect(audio.destination);
     }
-    if (audio.state === "suspended") audio.resume();
+    // Resuming is refused until the visitor has clicked, and is abandoned if the page closes first.
+    // Neither is an error worth reporting.
+    if (audio.state === "suspended") audio.resume().catch(() => {});
     return audio;
   }
 
@@ -91,7 +93,11 @@ export function useLabSound() {
     }
     if (value) startHum();
     else {
-      humming?.stop();
+      try {
+        humming?.stop();
+      } catch {
+        // Already stopped.
+      }
       humming = null;
     }
   }
@@ -122,10 +128,18 @@ export function useLabSound() {
       tone(180, 90, 0.55, 0.05, "sawtooth");
       noise(0.12, 900, 0.18);
     },
+    // Called when the page goes away. It can be called more than once, and after the browser has
+    // already closed the audio itself, so every step is allowed to fail quietly.
     stop() {
-      humming?.stop();
+      try {
+        if (audio && audio.state !== "closed") {
+          humming?.stop();
+          audio.close().catch(() => {});
+        }
+      } catch {
+        // Already stopped.
+      }
       humming = null;
-      audio?.close();
       audio = null;
     },
   };
