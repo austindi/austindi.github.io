@@ -499,6 +499,9 @@ onBeforeUnmount(() => {
   .afm__body { flex-direction: column; }
   .afm__screen { flex: none; height: 440px; }
   .afm__trace, .afm__scale { display: none; }
+  /* On a phone the side panels are hidden, so the feature buttons can use the full width. */
+  .afm__markers { padding: 0 10px; }
+  .afm__hint { display: none; }
   .afm__card { width: auto; border-left: 0; border-top: 1px solid rgba(230, 238, 245, 0.14); }
 }
 </style>

@@ -46,10 +46,11 @@ export const funStops = [
     notes: ["College of Charleston", "Scrum-half", "Wing"],
     goals: [{ label: "Four years of college rugby", done: true }],
   },
-  {
-    name: "Running",
-    line: "I enjoy running and going on walks, and I walk about 3 to 5 miles a day.",
-    notes: ["3 to 5 miles a day on foot"],
-    goals: [{ label: "Run a half marathon", aim: true }],
-  },
+  // Taken off the AFM for now. Remove the comment marks to bring it back.
+  // {
+  //   name: "Running",
+  //   line: "I enjoy running and going on walks, and I walk about 3 to 5 miles a day.",
+  //   notes: ["3 to 5 miles a day on foot"],
+  //   goals: [{ label: "Run a half marathon", aim: true }],
+  // },
 ];

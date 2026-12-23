@@ -6,6 +6,7 @@ import { templateCompilerOptions } from "@tresjs/core";
 export default defineConfig({
   plugins: [vue({ ...templateCompilerOptions })],
   // fs.allow lets sample 4 read the resume content from the main site's data folder, one level up.
-  // host: true makes the page reachable from other devices on the same network, not only this machine.
-  server: { host: true, port: 5173, strictPort: true, fs: { allow: [".."] } },
+  // host: "localhost" keeps the page on this machine only. Other devices on the network cannot open it,
+  // which matters because fs.allow above lets the dev server read files from the repo folder.
+  server: { host: "localhost", port: 5173, strictPort: true, fs: { allow: [".."] } },
 });
