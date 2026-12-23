@@ -48,11 +48,8 @@ export const funStops = [
   },
   {
     name: "Running",
-    line: "I enjoy running and going on walks, and I walk about 3 to 5 miles a day. I have dealt with plantar fasciitis and patellar tendinitis for six years.",
-    notes: [
-      // "Running",
-      "3 to 5 miles a day on foot",
-    ],
+    line: "I enjoy running and going on walks, and I walk about 3 to 5 miles a day.",
+    notes: ["3 to 5 miles a day on foot"],
     goals: [{ label: "Run a half marathon", aim: true }],
   },
 ];

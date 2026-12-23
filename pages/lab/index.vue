@@ -2585,6 +2585,13 @@ a.lanyard:hover .lanyard__card {
     display: none;
   }
 
+  /* A short view (the phone, a game) would leave the page too short to scroll its top up to the top
+     of the screen, so the heading stayed in view above it. Keeping the stage a screen tall while
+     something is open lets every view start at the top. */
+  .lab__stage--reading {
+    min-height: calc(100dvh - 86px);
+  }
+
   .lab__back {
     position: sticky;
     top: 70px;
