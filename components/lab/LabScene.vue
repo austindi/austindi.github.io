@@ -1544,7 +1544,7 @@ colleague.group.rotation.y = 0;
 root.add(colleague.group);
 blocks(COLLEAGUE.x - 0.25, COLLEAGUE.x + 0.25, COLLEAGUE.z - 0.25, COLLEAGUE.z + 0.25);
 const COLLEAGUE_LINES = [
-  "Welcome to the lab. Walk up to anything and press E.",
+  "Welcome to Dr. Dave's Lab. Walk up to anything and press E.",
   "The microscope on the right wall is a scan of Dave's career.",
   "Five of these benches are physics games. Try the laser table.",
   "The storage shelf holds every job. The fridge is about Dave.",

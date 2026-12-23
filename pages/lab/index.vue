@@ -3,7 +3,7 @@
     <section class="container lab__head">
       <div>
         <p class="label">Lab view</p>
-        <h1 class="lab__title">Welcome to the lab.</h1>
+        <h1 class="lab__title">Welcome to Dr. Dave's Lab.</h1>
         <p class="lab__intro">
           Everything on this site, laid out as a room. You are the scientist: walk around, or pick an object to see what it holds.
         </p>
