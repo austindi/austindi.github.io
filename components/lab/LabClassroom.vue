@@ -113,12 +113,32 @@ const topic = computed(() => classroom[props.start]);
 }
 
 /* ----- Teaching: lecture notes on the podium ----- */
+/* The top of the walnut podium in the classroom, seen from where the lecturer stands: dark grained
+   wood inside a raised rim, with the ledge along the near edge that stops the notes sliding off. */
 .room--teaching {
-  border: 8px solid #3d2413;
+  border: 10px solid #2e1a0c;
+  border-bottom-width: 0;
   background:
-    repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.1) 0 2px, transparent 2px 9px),
-    linear-gradient(160deg, #6b4226, #4a2c16);
+    repeating-linear-gradient(90.4deg, rgba(46, 26, 12, 0.5) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(89.3deg, rgba(46, 26, 12, 0.28) 0 3px, transparent 3px 31px),
+    repeating-linear-gradient(90.9deg, rgba(255, 220, 170, 0.05) 0 2px, transparent 2px 17px),
+    linear-gradient(175deg, #7a4c2c, #6b4226 45%, #55341d);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 220, 170, 0.14),
+    inset 0 22px 30px -18px rgba(0, 0, 0, 0.55);
   color: #f3e6cf;
+}
+
+/* The ledge: a strip of the same wood standing proud of the top, lit along its upper edge. */
+.room--teaching::after {
+  content: "";
+  flex: none;
+  height: 26px;
+  background:
+    repeating-linear-gradient(90.4deg, rgba(46, 26, 12, 0.5) 0 1px, transparent 1px 6px),
+    linear-gradient(to bottom, #8a5a36, #6b4226 30%, #3d2413);
+  border-top: 2px solid rgba(255, 220, 170, 0.35);
+  box-shadow: 0 -12px 16px -6px rgba(0, 0, 0, 0.6);
 }
 
 .podium {
@@ -182,12 +202,53 @@ const topic = computed(() => classroom[props.start]);
 }
 
 /* ----- Tutoring: papers on the desk ----- */
+/* The oak top of the tutoring table in the classroom, seen from the tutor's chair: pale grained wood
+   in planks, a rounded front edge, and a pencil left on it. */
 .room--tutoring {
-  border: 6px solid #6b4a2b;
+  border: 0;
   background:
-    repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.06) 0 2px, transparent 2px 11px),
-    linear-gradient(160deg, #b08a5c, #8f6c42);
+    repeating-linear-gradient(90.5deg, rgba(125, 90, 38, 0.32) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(89.4deg, rgba(125, 90, 38, 0.17) 0 3px, transparent 3px 29px),
+    repeating-linear-gradient(to bottom, transparent 0 199px, rgba(80, 52, 16, 0.4) 199px 200px),
+    linear-gradient(172deg, #d6b26e, #c9a25d 50%, #b68c48);
+  box-shadow: inset 0 0 0 2px rgba(80, 52, 16, 0.35);
   color: #2a1d08;
+}
+
+/* The front edge of the table top. */
+.room--tutoring::after {
+  content: "";
+  flex: none;
+  height: 20px;
+  background: linear-gradient(to bottom, #e2c182, #b68c48 35%, #7d5a26);
+  box-shadow: 0 -10px 14px -8px rgba(0, 0, 0, 0.4);
+}
+
+/* A pencil lying on the table: a yellow barrel with a sharpened point and an eraser. */
+.room--tutoring::before {
+  content: "";
+  position: absolute;
+  right: 34px;
+  bottom: 40px;
+  width: 190px;
+  height: 9px;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    #e58f9a 0 14px,
+    #b9bcc0 14px 24px,
+    #f0c238 24px 164px,
+    #e8cfa0 164px 182px,
+    #2b2b2b 182px 190px
+  );
+  clip-path: polygon(0 0, 164px 0, 100% 50%, 164px 100%, 0 100%);
+  box-shadow: 0 5px 6px rgba(0, 0, 0, 0.4);
+  transform: rotate(-14deg);
+  pointer-events: none;
+}
+
+.room--tutoring .sheet {
+  position: relative;
 }
 
 .desk {

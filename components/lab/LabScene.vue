@@ -351,19 +351,93 @@ let drawerOut = 0;
   const shelf = new Group();
   shelf.position.set(-WEST_X + 0.3, 0, 1.6);
   for (const z of [-1.1, 1.1]) for (const x of [-0.22, 0.22]) box(shelf, [0.04, 2.2, 0.04], [x, 1.1, z], shelfMetal);
-  const boxTints = ["#4f6d7a", "#c9a25d", "#7b8c6f", "#8a5a4a", "#d9dcd8"];
+  // What is on the shelves: cardboard file boxes in brown and white, and plastic storage tubs.
+  // Card: a flat colour with paper fibres and the faint ribs of the corrugation showing through.
+  const cardboard = (base: string, fibre: string) =>
+    new MeshStandardMaterial({
+      roughness: 0.92,
+      map: drawn(128, 128, (ctx) => {
+        ctx.fillStyle = base;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.035)";
+        for (let x = 0; x < 128; x += 4) ctx.fillRect(x, 0, 1, 128);
+        ctx.fillStyle = fibre;
+        for (let fleck = 0; fleck < 260; fleck++) ctx.fillRect((fleck * 53) % 128, (fleck * 89) % 128, 1 + (fleck % 3), 1);
+      }),
+    });
+  const kraft = cardboard("#b98f56", "rgba(90, 60, 25, 0.22)");
+  const whiteCard = cardboard("#e4e1d6", "rgba(90, 90, 80, 0.14)");
+  // The front of a file box: a hand hole, and a label with a coloured band and a few written lines.
+  const boxFront = (base: string, band: string, title = "") =>
+    drawn(256, 160, (ctx) => {
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, 256, 160);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.035)";
+      for (let x = 0; x < 256; x += 5) ctx.fillRect(x, 0, 1, 160);
+      // The hand hole, with the dark inside of the box showing and a worn lower edge.
+      ctx.fillStyle = "#15110c";
+      ctx.beginPath();
+      ctx.roundRect(88, 18, 80, 26, 13);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+      ctx.fillRect(98, 42, 60, 2);
+      // The label.
+      ctx.fillStyle = "#f6f7f3";
+      ctx.fillRect(58, 64, 140, 70);
+      ctx.fillStyle = band;
+      ctx.fillRect(58, 64, 140, 14);
+      if (title) {
+        ctx.fillStyle = "#1c2421";
+        ctx.font = "700 30px 'Geist Mono', ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(title, 128, 108);
+      } else textLines(ctx, 68, 92, 120, 3, "rgba(28, 36, 33, 0.5)", 13);
+    });
+  const bands = ["#3ddc97", "#4db8ff", "#ffb020", "#c0392b"];
+  // A file box: the body, a lid that overhangs it, and the printed front facing the room.
+  const fileBox = (parent: Group, height: number, at: [number, number, number], white: boolean, band: string, title = "") => {
+    const card = white ? whiteCard : kraft;
+    box(parent, [0.36, height - 0.03, 0.4], [at[0], at[1] + (height - 0.03) / 2, at[2]], card);
+    box(parent, [0.385, 0.07, 0.425], [at[0], at[1] + height - 0.035, at[2]], card);
+    // The shadow line under the lid's rim.
+    box(parent, [0.362, 0.006, 0.402], [at[0], at[1] + height - 0.073, at[2]], solid("#2a2118", { roughness: 1 }));
+    const front = picture(parent, [0.4, height - 0.075], [at[0] + 0.181, at[1] + (height - 0.075) / 2, at[2]], boxFront(white ? "#e4e1d6" : "#b98f56", band, title));
+    front.rotation.y = Math.PI / 2;
+  };
+  // A plastic storage tub: a body that narrows toward the bottom, a darker lid with a rim, two latches.
+  const tub = (parent: Group, height: number, at: [number, number, number], tint: string) => {
+    const plastic = solid(tint, { roughness: 0.38 });
+    const lidPlastic = solid("#2f3538", { roughness: 0.45 });
+    const body = new Mesh(new CylinderGeometry(0.275, 0.25, height - 0.04, 4), plastic);
+    body.rotation.y = Math.PI / 4;
+    body.scale.set(0.93, 1, 1.03);
+    body.position.set(at[0], at[1] + (height - 0.04) / 2, at[2]);
+    parent.add(body);
+    // Ribs moulded into the front.
+    for (const z of [-0.1, 0, 0.1]) box(parent, [0.012, height * 0.5, 0.02], [at[0] + 0.176, at[1] + height * 0.42, at[2] + z], plastic);
+    box(parent, [0.39, 0.04, 0.43], [at[0], at[1] + height - 0.02, at[2]], lidPlastic);
+    box(parent, [0.3, 0.012, 0.34], [at[0], at[1] + height + 0.004, at[2]], lidPlastic);
+    for (const z of [-0.2, 0.2]) box(parent, [0.07, 0.07, 0.03], [at[0], at[1] + height - 0.05, at[2] + z * 1.05], lidPlastic);
+  };
+  const tubTints = ["#4f6d7a", "#7b8c6f", "#8a5a4a", "#c9ccd0"];
   for (let level = 0; level < 4; level++) {
     box(shelf, [0.5, 0.03, 2.24], [0, 0.3 + level * 0.6, 0], shelfMetal);
     for (let item = 0; item < 4; item++) {
       // One box, at chest height, is the one the scientist pulls out and opens. It is built below.
       if (level === 1 && item === 1) continue;
-      const height = 0.22 + ((level * 3 + item * 5) % 4) * 0.06;
-      box(shelf, [0.36, height, 0.4], [0, 0.315 + level * 0.6 + height / 2, -0.8 + item * 0.54], solid(boxTints[(level + item * 2) % boxTints.length], { roughness: 0.9 }));
+      const height = 0.24 + ((level * 3 + item * 5) % 4) * 0.05;
+      const at: [number, number, number] = [(((level + item) % 3) - 1) * 0.012, 0.315 + level * 0.6, -0.8 + item * 0.54];
+      const kind = (level * 2 + item) % 3;
+      // The box beside the resume box holds the CV.
+      if (level === 1 && item === 2) fileBox(shelf, height, at, false, bands[1], "CV");
+      else if (kind === 2) tub(shelf, height, at, tubTints[(level + item) % tubTints.length]);
+      else fileBox(shelf, height, at, kind === 1, bands[(level + item * 3) % bands.length]);
     }
   }
   // The box that opens: a file box of papers with a hinged lid, labelled on the front.
   {
-    const card = solid("#c9a25d", { roughness: 0.9 });
+    const card = kraft;
     shelfBox = new Group();
     shelfBox.position.set(0, 0.915, -0.26);
     box(shelfBox, [0.36, 0.2, 0.4], [0, 0.1, 0], card);
@@ -376,21 +450,14 @@ let drawerOut = 0;
       textLines(ctx, 12, 30, 104, 13, "rgba(28, 36, 33, 0.45)", 8);
     }));
     papers.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
-    const tag = picture(shelfBox, [0.2, 0.09], [0.181, 0.11, 0], drawn(160, 72, (ctx) => {
-      ctx.fillStyle = "#f6f7f3";
-      ctx.fillRect(0, 0, 160, 72);
-      ctx.fillStyle = "#1c2421";
-      ctx.font = "700 30px 'Geist Mono', ui-monospace, monospace";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("RESUME", 80, 38);
-    }));
+    const tag = picture(shelfBox, [0.4, 0.2], [0.181, 0.1, 0], boxFront("#b98f56", bands[0], "RESUME"));
     tag.rotation.y = Math.PI / 2;
     // The lid is hinged along the edge nearest the wall.
     shelfLid = new Group();
     shelfLid.position.set(-0.19, 0.2, 0);
-    box(shelfLid, [0.38, 0.03, 0.42], [0.19, 0.015, 0], card);
-    box(shelfLid, [0.02, 0.06, 0.42], [0.39, -0.015, 0], card);
+    box(shelfLid, [0.385, 0.03, 0.425], [0.1925, 0.015, 0], card);
+    box(shelfLid, [0.012, 0.07, 0.425], [0.386, -0.02, 0], card);
+    for (const z of [-0.2065, 0.2065]) box(shelfLid, [0.385, 0.07, 0.012], [0.1925, -0.02, z], card);
     shelfBox.add(shelfLid);
     shelf.add(shelfBox);
   }
@@ -463,7 +530,7 @@ root.add(fill, fill.target);
 // The glow of the monitors on the desk, and of the hot sample through the microscope's window.
 // They are added to the desk and the microscope further down, so they move with them.
 const monitorGlow = new PointLight("#9fe8d0", 1.6, 4, 2);
-monitorGlow.position.set(0.7, 1.8, WALL_Z + 1.7);
+monitorGlow.position.set(0.7, 1.8, WALL_Z + 1.1);
 const sampleLight = new PointLight("#ff9a4a", 1.6, 4, 2);
 sampleLight.position.set(4.25, 1.6, WALL_Z + 2.5);
 
@@ -598,41 +665,56 @@ const whiteboardFrame = solid("#c4c9cb", { roughness: 0.35, metalness: 0.8 });
 
 // --- Poster board: talks and posters ---
 {
-  const group = station("posters", "Talks & posters", [-5.6, 2.1, WALL_Z + 0.1], [2.7, 1.7, 0.2], 4.6);
-  box(group, [2.7, 1.7, 0.08], [-5.6, 2.1, WALL_Z + 0.04], solid("#b08a5c", { roughness: 0.7 }));
-  box(group, [2.54, 1.54, 0.04], [-5.6, 2.1, WALL_Z + 0.09], corkBoard);
+  const group = station("posters", "Talks & posters", [-5.6, 2.05, WALL_Z + 0.1], [2.7, 2.1, 0.2], 4.9);
+  box(group, [2.7, 2.1, 0.08], [-5.6, 2.05, WALL_Z + 0.04], solid("#b08a5c", { roughness: 0.7 }));
+  box(group, [2.54, 1.94, 0.04], [-5.6, 2.05, WALL_Z + 0.09], corkBoard);
+  // Nine sheets in three rows, each a real talk or poster: what it was, its title, the meeting, the
+  // place and the date, and nothing else. Each is picked from the full list by its title and meeting.
+  const sheets: [kind: "oral" | "poster", title: string, event: string][] = [
+    ["oral", "Molecular Interactions at Organic-Inorganic Interfaces: Formation of Kagome-like Lattices", "American Physical Society March Meeting"],
+    ["oral", "Water-Gas Shift Reaction Mechanisms on Ligand Coordinated Pt-Single Atom Catalyst: insights from DFT", "AVS 70th International Symposium and Exhibition"],
+    ["oral", "The use of high-performance computers in studying chemical reactions and novel structure formation on surfaces", "UCF Research Computing Symposium"],
+    ["poster", "Ligand Coordinated Pt Single-Atom Catalyst for Hydrogen Production", "Dynamics at Surfaces Gordon Research Conference"],
+    ["poster", "Florida Prison Education Project - Physics and Everyday Thinking", "AAPT Winter Conference"],
+    ["poster", "A Generalized Phase Resetting Method for Phase-Locked Modes Prediction", "CNS - Organization for Computational Neurosciences"],
+    ["poster", "Ligand Coordinated Pt Single-Atom Catalyst Allows Heteroatom Bond Formation During Water-Gas Shift Reaction", "796 WE-Heraeus-Seminar"],
+    ["oral", "Interplay of the metal surface electronic state and non-covalent molecular bonds in synergistic molecular assembly formation on Au(111)", "American Physical Society March Meeting"],
+    ["oral", "Determination of Location of Pt Single Atom Catalyst on the Ce2O(110) Surface: first principles investigation", "American Chemical Society March Meeting"],
+  ];
   const tints = ["#3ddc97", "#4db8ff", "#ffb020"];
-  // The three sheets pinned to the board in the room, chosen by title from the full list of talks and posters.
-  const everything = [...presentationData.oral, ...presentationData.poster];
-  const boardSheets = [
-    "Molecular Interactions at Organic-Inorganic Interfaces: Formation of Kagome-like Lattices",
-    "Water-Gas Shift Reaction Mechanisms on Ligand Coordinated Pt-Single Atom Catalyst: insights from DFT",
-    "The use of high-performance computers in studying chemical reactions and novel structure formation on surfaces",
-  ].map((title) => everything.find((item) => item.title.trim().toLowerCase() === title.toLowerCase()));
-  tints.forEach((tint, index) => {
-    // Each sheet is one of the real talks: its title, where it was shown and when.
-    const shown = boardSheets[index];
-    const poster = drawn(384, 576, (ctx) => {
+  sheets.forEach(([kind, title, event], index) => {
+    const same = (text: string, other: string) => text.trim().toLowerCase() === other.toLowerCase();
+    const list = presentationData[kind];
+    // The meeting's name can be longer in the list than it is here, so it is matched by how it starts.
+    const shown = list.find((item) => same(item.title, title) && item.event.toLowerCase().startsWith(event.toLowerCase())) ?? list.find((item) => same(item.title, title));
+    const tint = tints[(index + Math.floor(index / 3)) % 3];
+    const sheet = drawn(448, 320, (ctx) => {
       ctx.fillStyle = "#f3f5f1";
-      ctx.fillRect(0, 0, 384, 576);
+      ctx.fillRect(0, 0, 448, 320);
       ctx.fillStyle = tint;
-      ctx.fillRect(0, 0, 384, 70);
-      ctx.fillStyle = "#1c2a25";
-      ctx.font = "700 27px 'Geist', system-ui, sans-serif";
+      ctx.fillRect(0, 0, 448, 34);
       ctx.textBaseline = "top";
-      const lineEnd = wrapText(ctx, shown?.title ?? "", 22, 92, 340, 33, 7);
-      ctx.font = "500 19px 'Geist', system-ui, sans-serif";
-      ctx.fillStyle = "#4d5a55";
-      const eventEnd = wrapText(ctx, shown?.event ?? "", 22, lineEnd + 14, 340, 24, 3);
-      ctx.fillText(shown?.date ?? "", 22, eventEnd + 6);
-      // A figure panel and some body text below.
+      ctx.fillStyle = "#10201a";
+      ctx.font = "700 17px 'Geist Mono', ui-monospace, monospace";
+      ctx.fillText(kind === "oral" ? "TALK" : "POSTER", 20, 9);
       ctx.fillStyle = "#1c2a25";
-      ctx.fillRect(22, 400, 150, 150);
-      ctx.fillStyle = tint;
-      for (let dot = 0; dot < 16; dot++) ctx.fillRect(34 + (dot % 4) * 34, 412 + Math.floor(dot / 4) * 34, 20, 20);
-      textLines(ctx, 190, 404, 170, 10, "#8a938e");
+      ctx.font = "700 23px 'Geist', system-ui, sans-serif";
+      const titleEnd = wrapText(ctx, shown?.title.trim() ?? "", 20, 48, 408, 27, 6);
+      // The meeting, the place and the date sit at the foot of the sheet.
+      ctx.font = "600 17px 'Geist', system-ui, sans-serif";
+      ctx.fillStyle = "#33443d";
+      const eventEnd = wrapText(ctx, shown?.event ?? "", 20, Math.max(titleEnd + 12, 226), 408, 21, 2);
+      ctx.font = "500 16px 'Geist Mono', ui-monospace, monospace";
+      ctx.fillStyle = "#5c6a64";
+      ctx.fillText(`${shown?.location ?? ""} · ${shown?.date ?? ""}`, 20, Math.min(eventEnd + 4, 294), 408);
     });
-    picture(group, [0.68, 1.18], [-6.4 + index * 0.8, 2.1, WALL_Z + 0.12], poster);
+    const x = -6.42 + (index % 3) * 0.82;
+    const y = 2.65 - Math.floor(index / 3) * 0.6;
+    picture(group, [0.76, 0.543], [x, y, WALL_Z + 0.12], sheet);
+    // A pin through the top of the sheet.
+    const head = new Mesh(new SphereGeometry(0.014, 12, 8), solid(index % 2 ? "#1f4d8a" : "#c0392b", { roughness: 0.3 }));
+    head.position.set(x, y + 0.245, WALL_Z + 0.13);
+    group.add(head);
   });
 }
 
@@ -827,19 +909,21 @@ function taskChair(parent: Group, x: number, z: number) {
   parent.add(chair);
 }
 const CHAIR_X = 0.55;
-const CHAIR_Z = WALL_Z + 2.58;
+// The office desk stands against the wall: DESK_Z is the middle of its top.
+const DESK_Z = WALL_Z + 0.7;
+const CHAIR_Z = WALL_Z + 1.98;
 let screenTexture: CanvasTexture | null = null;
 let screenCtx: CanvasRenderingContext2D | null = null;
 {
-  const group = station("computer", "Software & data work", [0.7, 1.15, WALL_Z + 1.3], [3.3, 2.3, 1.5], 5.2);
-  box(group, [3.2, 0.1, 1.3], [0.7, 1.0, WALL_Z + 1.3], walnut);
+  const group = station("computer", "Software & data work", [0.7, 1.15, DESK_Z], [3.3, 2.3, 1.5], 5.2);
+  box(group, [3.2, 0.1, 1.3], [0.7, 1.0, DESK_Z], walnut);
   const cabinet = solid("#dfe3e1", { roughness: 0.55 });
   for (const x of [-0.6, 2.0]) {
-    box(group, [0.55, 0.92, 1.15], [x, 0.49, WALL_Z + 1.3], cabinet);
+    box(group, [0.55, 0.92, 1.15], [x, 0.49, DESK_Z], cabinet);
     // Three drawer fronts with handles.
     for (let drawer = 0; drawer < 3; drawer++) {
-      box(group, [0.49, 0.27, 0.012], [x, 0.2 + drawer * 0.3, WALL_Z + 1.881], solid("#eceeed", { roughness: 0.5 }));
-      box(group, [0.2, 0.018, 0.02], [x, 0.29 + drawer * 0.3, WALL_Z + 1.897], frame);
+      box(group, [0.49, 0.27, 0.012], [x, 0.2 + drawer * 0.3, DESK_Z + 0.581], solid("#eceeed", { roughness: 0.5 }));
+      box(group, [0.2, 0.018, 0.02], [x, 0.29 + drawer * 0.3, DESK_Z + 0.597], frame);
     }
   }
   // A task chair, pushed back from the desk.
@@ -870,7 +954,7 @@ let screenCtx: CanvasRenderingContext2D | null = null;
     [1.52, -0.16, screenTexture],
   ].forEach(([x, turn, texture]) => {
     const monitor = new Group();
-    monitor.position.set(x as number, 1.05, WALL_Z + 1.0);
+    monitor.position.set(x as number, 1.05, DESK_Z - 0.3);
     monitor.rotation.y = turn as number;
     box(monitor, [1.5, 0.95, 0.06], [0, 0.72, 0], dark);
     picture(monitor, [1.4, 0.85], [0, 0.72, 0.035], texture as CanvasTexture, true);
@@ -878,11 +962,11 @@ let screenCtx: CanvasRenderingContext2D | null = null;
     box(monitor, [0.5, 0.03, 0.26], [0, 0.015, 0], dark);
     group.add(monitor);
   });
-  keyboardAt(group, [0.62, 1.05, WALL_Z + 1.62]);
-  mouseAt(group, [1.32, 1.05, WALL_Z + 1.62]);
+  keyboardAt(group, [0.62, 1.05, DESK_Z + 0.32]);
+  mouseAt(group, [1.32, 1.05, DESK_Z + 0.32]);
   // The tower stands on the floor under the desk, beside the right-hand drawers, clear of the monitors.
-  box(group, [0.22, 0.46, 0.46], [1.52, 0.23, WALL_Z + 1.2], dark);
-  box(group, [0.03, 0.03, 0.01], [1.52, 0.38, WALL_Z + 1.432], new MeshBasicMaterial({ color: ACCENT }));
+  box(group, [0.22, 0.46, 0.46], [1.52, 0.23, DESK_Z - 0.1], dark);
+  box(group, [0.03, 0.03, 0.01], [1.52, 0.38, DESK_Z + 0.132], new MeshBasicMaterial({ color: ACCENT }));
 }
 
 // The right-hand monitor shows a pipeline run: a row of tasks that complete one after another.
@@ -914,17 +998,24 @@ drawScreen(0);
 
 // --- Award plaques on the wall ---
 {
-  const group = station("awards", "Awards", [0.7, 2.05, WALL_Z + 0.1], [2.5, 0.85, 0.2], 4.2);
-  // The three plaques on the wall in the room, chosen by name. The full list opens when the wall is used.
-  const wallAwards = ["UCF Order of the Pegasus", "AVS NSTD Graduate Student", "Resolv Cluster International Research Fellowship"].map((name) =>
-    grantsAndAwards.find((award) => award.name === name)
-  );
-  const tints = ["#ffb020", "#4db8ff", "#3ddc97"];
+  const group = station("awards", "Awards", [0.7, 2.05, WALL_Z + 0.1], [2.5, 1.8, 0.2], 4.6);
+  // The six plaques on the wall in the room, in two rows of three, chosen by name. The full list
+  // opens when the wall is used.
+  const wallAwards = [
+    "UCF Order of the Pegasus",
+    "AVS NSTD Graduate Student",
+    "Resolv Cluster International Research Fellowship",
+    "UCF Physics Department Student of the Year Award",
+    "AVS Dorothy M. and Earl S. Hoffman Travel Grant",
+    "Outstanding Undergraduate Research",
+  ].map((name) => grantsAndAwards.find((award) => award.name === name));
+  const tints = ["#ffb020", "#4db8ff", "#3ddc97", "#3ddc97", "#ffb020", "#4db8ff"];
   tints.forEach((tint, index) => {
-    const x = -0.1 + index * 0.8;
+    const x = -0.1 + (index % 3) * 0.8;
+    const y = index < 3 ? 2.5 : 1.6;
     // A plaque: a walnut board with a bevelled edge, and an engraved brass plate screwed to it.
-    box(group, [0.68, 0.82, 0.05], [x, 2.05, WALL_Z + 0.03], solid("#3d2413", { roughness: 0.45 }));
-    box(group, [0.62, 0.76, 0.02], [x, 2.05, WALL_Z + 0.06], solid("#5c391f", { roughness: 0.4 }));
+    box(group, [0.68, 0.82, 0.05], [x, y, WALL_Z + 0.03], solid("#3d2413", { roughness: 0.45 }));
+    box(group, [0.62, 0.76, 0.02], [x, y, WALL_Z + 0.06], solid("#5c391f", { roughness: 0.4 }));
     const certificate = drawn(256, 320, (ctx) => {
       const brass = ctx.createLinearGradient(0, 0, 256, 320);
       brass.addColorStop(0, "#e9cf86");
@@ -968,7 +1059,7 @@ drawScreen(0);
         ctx.fillRect(sx - 5, sy - 1, 10, 2);
       }
     });
-    const plate = picture(group, [0.5, 0.64], [x, 2.05, WALL_Z + 0.072], certificate);
+    const plate = picture(group, [0.5, 0.64], [x, y, WALL_Z + 0.072], certificate);
     // Polished metal, so it catches the room's light.
     (plate.material as MeshStandardMaterial).metalness = 0.75;
     (plate.material as MeshStandardMaterial).roughness = 0.32;
@@ -1382,7 +1473,7 @@ const VIEWING_SPOTS: Record<string, [number, number]> = {
 // in, and moved to its wall along with it further down.
 const benchBlocks: [string, number, number, number, number][] = [
   ["papers", -6.85, -4.35, WALL_Z, WALL_Z + 1.85],
-  ["computer", -0.95, 2.35, WALL_Z, WALL_Z + 2.3],
+  ["computer", -0.95, 2.35, WALL_Z, WALL_Z + 1.7],
   ["stm", 2.85, 5.35, WALL_Z, WALL_Z + 2.2],
 ];
 VIEWING_SPOTS.whiteboard = [-2.5, WALL_Z + 1.7];
@@ -2107,6 +2198,8 @@ station("fridge", "About me", [40, 1.0, WALL_Z + 0.42], [0.9, 2.0, 0.85], 4.6);
 VIEWING_SPOTS.fridge = [40.12, WALL_Z + 1.95];
 
 for (const id of ["laser", "scope", "gas", "pendulum", "beam", "slit"]) stations.find((entry) => entry.id === id)!.quiet = true;
+// The exit doors each have a lit EXIT sign above them already, so they get no floating label as well.
+for (const entry of stations) if (entry.id === "door" || entry.id.startsWith("door-")) entry.quiet = true;
 
 // ----- Where each object stands -----
 // Every object above is built against the back wall. Here each one is moved to its wall: "from" is its
@@ -2789,49 +2882,67 @@ for (const [west, east, back, front] of ROOMS) {
   // A coffee mug, with coffee in it. Everything on the desk is a little larger than life, so it
   // reads from across the room.
   const mug = solid("#2f6f8f", { roughness: 0.35 });
-  tube(root, 0.065, 0.15, [DESK - 0.3, TOP + 0.075, WALL_Z + 1.62], mug);
-  tube(root, 0.057, 0.004, [DESK - 0.3, TOP + 0.149, WALL_Z + 1.62], solid("#2b1a10", { roughness: 0.2 }));
+  tube(root, 0.065, 0.15, [DESK - 0.3, TOP + 0.075, WALL_Z + 1.02], mug);
+  tube(root, 0.057, 0.004, [DESK - 0.3, TOP + 0.149, WALL_Z + 1.02], solid("#2b1a10", { roughness: 0.2 }));
   const handle = new Mesh(new TorusGeometry(0.042, 0.012, 8, 16), mug);
-  handle.position.set(DESK - 0.225, TOP + 0.078, WALL_Z + 1.62);
+  handle.position.set(DESK - 0.225, TOP + 0.078, WALL_Z + 1.02);
   root.add(handle);
   // A pot of pens.
-  tube(root, 0.06, 0.15, [DESK + 2.08, TOP + 0.075, WALL_Z + 1.45], solid("#3a4044", { roughness: 0.6 }));
+  tube(root, 0.06, 0.15, [DESK + 2.08, TOP + 0.075, WALL_Z + 0.85], solid("#3a4044", { roughness: 0.6 }));
   ["#c0392b", "#1f4d8a", "#1c2421", "#d9a441"].forEach((colour, pen) => {
-    const stick = tube(root, 0.008, 0.22, [DESK + 2.058 + (pen % 2) * 0.045, TOP + 0.2, WALL_Z + 1.43 + Math.floor(pen / 2) * 0.045], solid(colour));
+    const stick = tube(root, 0.008, 0.22, [DESK + 2.058 + (pen % 2) * 0.045, TOP + 0.2, WALL_Z + 0.83 + Math.floor(pen / 2) * 0.045], solid(colour));
     stick.rotation.z = (pen - 1.5) * 0.1;
   });
-  // An eight ball and a cue ball: pool league.
-  const eight = drawn(128, 64, (ctx) => {
-    ctx.fillStyle = "#101214";
-    ctx.fillRect(0, 0, 128, 64);
-    ctx.fillStyle = "#f3f1e6";
-    ctx.beginPath();
-    ctx.arc(96, 30, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#101214";
-    ctx.font = "700 17px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("8", 96, 31);
-  });
-  const eightBall = new Mesh(new SphereGeometry(0.05, 24, 16), new MeshStandardMaterial({ map: eight, roughness: 0.12 }));
-  eightBall.position.set(DESK + 1.78, TOP + 0.05, WALL_Z + 1.75);
-  eightBall.rotation.x = 0.35;
+  // Pool balls: the eight, the nine and the cue ball. Each is a polished resin ball, so it is glossy
+  // enough to pick up the room's reflections. A numbered ball has its number in a white circle; the
+  // nine also has its stripe.
+  const poolBall = (colour: string, digit: string, striped: boolean) => {
+    const skin = drawn(256, 128, (ctx) => {
+      ctx.fillStyle = striped ? "#f4f1e4" : colour;
+      ctx.fillRect(0, 0, 256, 128);
+      if (striped) {
+        ctx.fillStyle = colour;
+        ctx.fillRect(0, 36, 256, 56);
+      }
+      if (!digit) return;
+      // The number is printed on both sides of the ball.
+      for (const x of [64, 192]) {
+        ctx.fillStyle = "#f4f1e4";
+        ctx.beginPath();
+        ctx.arc(x, 64, 19, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#101214";
+        ctx.font = "700 27px 'Geist', system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(digit, x, 66);
+      }
+    });
+    return new Mesh(new SphereGeometry(0.05, 40, 28), new MeshStandardMaterial({ map: skin, roughness: 0.06, metalness: 0.05, envMapIntensity: 1.6 }));
+  };
+  const eightBall = poolBall("#0d0e10", "8", false);
+  eightBall.position.set(DESK + 1.76, TOP + 0.05, WALL_Z + 1.15);
+  // Turned so the number looks up at whoever sits at the desk.
+  eightBall.rotation.set(-0.55, 0.25, 0);
   root.add(eightBall);
-  const cueBall = new Mesh(new SphereGeometry(0.05, 24, 16), solid("#f3f1e6", { roughness: 0.12 }));
-  cueBall.position.set(DESK + 1.95, TOP + 0.05, WALL_Z + 1.78);
+  const nineBall = poolBall("#f2c21a", "9", true);
+  nineBall.position.set(DESK + 1.87, TOP + 0.05, WALL_Z + 1.06);
+  nineBall.rotation.set(-0.5, -0.2, 0.35);
+  root.add(nineBall);
+  const cueBall = poolBall("#f4f1e4", "", false);
+  cueBall.position.set(DESK + 1.99, TOP + 0.05, WALL_Z + 1.18);
   root.add(cueBall);
   // Sticky notes along the bottom of the left monitor.
   ["#ffe66b", "#ff9fb0", "#9fe0ff"].forEach((colour, note) => {
-    const sticky = box(root, [0.12, 0.12, 0.002], [DESK - 0.62 + note * 0.15, TOP + 0.31 + (note % 2) * 0.015, WALL_Z + 1.12], solid(colour, { roughness: 0.9 }));
+    const sticky = box(root, [0.12, 0.12, 0.002], [DESK - 0.62 + note * 0.15, TOP + 0.31 + (note % 2) * 0.015, WALL_Z + 0.52], solid(colour, { roughness: 0.9 }));
     sticky.rotation.set(-0.08, 0.16, (note - 1) * 0.06);
   });
   // A desk lamp at the right-hand end.
-  tube(root, 0.11, 0.025, [DESK + 2.12, TOP + 0.012, WALL_Z + 0.98], dark);
-  const stem = tube(root, 0.014, 0.6, [DESK + 2.06, TOP + 0.3, WALL_Z + 0.98], frame);
+  tube(root, 0.11, 0.025, [DESK + 2.12, TOP + 0.012, WALL_Z + 0.38], dark);
+  const stem = tube(root, 0.014, 0.6, [DESK + 2.06, TOP + 0.3, WALL_Z + 0.38], frame);
   stem.rotation.z = 0.2;
   const lampShade = new Mesh(new CylinderGeometry(0.05, 0.12, 0.16, 20), dark);
-  lampShade.position.set(DESK + 1.94, TOP + 0.61, WALL_Z + 1.0);
+  lampShade.position.set(DESK + 1.94, TOP + 0.61, WALL_Z + 0.4);
   lampShade.rotation.z = 0.5;
   root.add(lampShade);
 
@@ -2899,20 +3010,118 @@ for (const [west, east, back, front] of ROOMS) {
   rugby.position.set(-WEST_X + 0.6, 0.15, 3.45);
   root.add(rugby);
   tube(root, 0.07, 0.035, [-WEST_X + 0.6, 0.018, 3.45], solid("#e06a1b", { roughness: 0.7 }));
-  const basketball = new Mesh(new SphereGeometry(0.12, 24, 16), solid("#c9642a", { roughness: 0.8 }));
+  // A basketball: pebbled orange leather in eight panels, with the black channels between them.
+  // The same drawing, in greys, also shapes the surface: channels sunk in, pebbles raised.
+  const ballSkin = (relief: boolean) =>
+    drawn(1024, 512, (ctx) => {
+      if (relief) ctx.fillStyle = "#8a8a8a";
+      else {
+        const leather = ctx.createLinearGradient(0, 0, 0, 512);
+        leather.addColorStop(0, "#c8601f");
+        leather.addColorStop(0.5, "#d9742c");
+        leather.addColorStop(1, "#b9551a");
+        ctx.fillStyle = leather;
+      }
+      ctx.fillRect(0, 0, 1024, 512);
+      // Pebbles, in staggered rows.
+      ctx.fillStyle = relief ? "#c4c4c4" : "rgba(255, 190, 130, 0.22)";
+      for (let y = 3; y < 512; y += 6) {
+        for (let x = (y % 12) / 2; x < 1024; x += 6) {
+          ctx.beginPath();
+          ctx.arc(x, y, 1.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // The channels: one round the middle, one over the top, and a curved one on each side.
+      ctx.strokeStyle = relief ? "#000000" : "#17120e";
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(0, 256);
+      ctx.lineTo(1024, 256);
+      for (const x of [0, 512, 1024]) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 512);
+      }
+      ctx.stroke();
+      for (const x of [256, 768]) {
+        ctx.beginPath();
+        ctx.ellipse(x, 256, 150, 190, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    });
+  const basketball = new Mesh(
+    new SphereGeometry(0.12, 48, 32),
+    new MeshStandardMaterial({ map: ballSkin(false), bumpMap: ballSkin(true), bumpScale: 0.6, roughness: 0.82 })
+  );
   basketball.position.set(-WEST_X + 0.45, 0.12, 2.9);
+  // Rolled a little, so the channels are not square to the room.
+  basketball.rotation.set(0.5, 0.9, 0.3);
   root.add(basketball);
-  for (const turn of [0, Math.PI / 2]) {
-    const seam = new Mesh(new TorusGeometry(0.1205, 0.003, 6, 40), solid("#1c1410"));
-    seam.position.copy(basketball.position);
-    seam.rotation.y = turn;
-    root.add(seam);
+  // A two-piece pool cue, built from the floor up: rubber bumper, butt sleeve, linen wrap, a stained
+  // forearm with inlaid points, a brass joint, the pale maple shaft, a white ferrule and a chalked tip.
+  const cue = new Group();
+  const maple = grained("#e8d3a2", "#b8975a");
+  const stained = grained("#5a2d16", "#1e0d05");
+  const linen = new MeshStandardMaterial({
+    roughness: 0.95,
+    map: drawn(32, 64, (ctx) => {
+      ctx.fillStyle = "#16181a";
+      ctx.fillRect(0, 0, 32, 64);
+      ctx.fillStyle = "#c9ccc6";
+      for (let y = 0; y < 64; y += 2) for (let x = (y % 4) * 2; x < 32; x += 8) ctx.fillRect(x, y, 2, 1);
+    }),
+  });
+  const points = new MeshStandardMaterial({
+    roughness: 0.3,
+    map: drawn(128, 128, (ctx) => {
+      ctx.fillStyle = "#5a2d16";
+      ctx.fillRect(0, 0, 128, 128);
+      // Four long points of pale wood running up the forearm, each edged in a thin dark veneer.
+      for (let point = 0; point < 4; point++) {
+        const x = point * 32 + 16;
+        ctx.fillStyle = "#15100c";
+        ctx.beginPath();
+        ctx.moveTo(x - 11, 128);
+        ctx.lineTo(x, 4);
+        ctx.lineTo(x + 11, 128);
+        ctx.fill();
+        ctx.fillStyle = "#e8d3a2";
+        ctx.beginPath();
+        ctx.moveTo(x - 8, 128);
+        ctx.lineTo(x, 22);
+        ctx.lineTo(x + 8, 128);
+        ctx.fill();
+      }
+    }),
+  });
+  const brass = solid("#c9a44c", { roughness: 0.25, metalness: 0.9 });
+  // Each part: [length, radius at its bottom, radius at its top, material].
+  const parts: [number, number, number, MeshStandardMaterial][] = [
+    [0.02, 0.0155, 0.016, solid("#0c0d0e", { roughness: 0.9 })],
+    [0.1, 0.016, 0.0158, stained],
+    [0.012, 0.0158, 0.0158, brass],
+    [0.3, 0.0156, 0.015, linen],
+    [0.012, 0.015, 0.015, brass],
+    [0.29, 0.015, 0.0128, points],
+    [0.022, 0.0128, 0.0126, brass],
+    [0.012, 0.0126, 0.0126, solid("#0c0d0e", { roughness: 0.5 })],
+    [0.67, 0.0126, 0.0066, maple],
+    [0.025, 0.0066, 0.0064, solid("#f4f1e6", { roughness: 0.3 })],
+    [0.008, 0.0064, 0.006, solid("#3f7fb8", { roughness: 1 })],
+  ];
+  let reached = 0;
+  for (const [length, low, high, material] of parts) {
+    const part = new Mesh(new CylinderGeometry(high, low, length, 20), material);
+    part.position.y = reached + length / 2;
+    cue.add(part);
+    reached += length;
   }
-  const cue = new Mesh(new CylinderGeometry(0.006, 0.014, 1.45, 12), grained("#d9b979", "#8a6a30"));
-  // It leans on the front wall, clear of the window and its sill.
-  cue.position.set(-WEST_X + 0.75, 0.72, OFFICE_FRONT - 0.11);
-  cue.rotation.set(0.12, 0, 0.05);
+  // Its butt is on the floor and its tip rests on the front wall, clear of the window and its sill.
+  cue.position.set(-WEST_X + 0.75, 0, OFFICE_FRONT - 0.22);
+  cue.rotation.set(0.135, 0, 0.04);
   root.add(cue);
+  // A cube of chalk on the floor beside it.
+  box(root, [0.024, 0.024, 0.024], [-WEST_X + 0.9, 0.012, OFFICE_FRONT - 0.12], solid("#3f7fb8", { roughness: 1 })).rotation.y = 0.5;
 }
 {
   // The research desk in the lab: a notebook with a pen across it, and a box of gloves.
@@ -3414,13 +3623,34 @@ onBeforeRender(({ delta, elapsed }) => {
     for (;;) {
       // Kept inside the room the scientist is in, so it never looks through a wall.
       const [west, east] = roomWalls(roomOf(at.x));
-      camX = Math.max(west + KEEP, Math.min(east - KEEP, at.x - forward.x * behind));
-      camZ = Math.max(WALL_Z + KEEP, Math.min(roomFront(roomOf(at.x)) - KEEP, at.z - forward.z * behind));
+      const rawX = at.x - forward.x * behind;
+      const rawZ = at.z - forward.z * behind;
+      let lowX = west + KEEP;
+      let highX = east - KEEP;
+      // Going through a doorway, the camera follows through the opening behind them. Held to the
+      // new room's side of the wall it would have nowhere to go but up over their head, and the
+      // view would swing down at the floor each time they changed rooms.
+      let opening: number | null = null;
+      for (const [doorX, gapZ] of DOORWAYS) {
+        if (Math.abs(at.z - gapZ) > DOOR_GAP / 2 - 0.15 || Math.abs(at.x - doorX) > 3.4) continue;
+        if (doorX < at.x && rawX < doorX + KEEP) {
+          lowX = -Infinity;
+          opening = gapZ;
+        } else if (doorX > at.x && rawX > doorX - KEEP) {
+          highX = Infinity;
+          opening = gapZ;
+        }
+      }
+      camX = Math.max(lowX, Math.min(highX, rawX));
+      if (opening === null) camZ = Math.max(WALL_Z + KEEP, Math.min(roomFront(roomOf(at.x)) - KEEP, rawZ));
+      else camZ = Math.max(opening - DOOR_GAP / 2 + 0.4, Math.min(opening + DOOR_GAP / 2 - 0.4, rawZ));
       if (behind <= 0.4 || !insideFurniture(camX, camZ, null)) break;
       behind -= 0.25;
     }
     const room = Math.hypot(camX - at.x, camZ - at.z);
-    cameraGoal.set(camX, 2.25 + Math.max(0, 2.9 - room) * 0.55, camZ);
+    // The rise stops well short of the ceiling. Left unchecked it put the camera inside the ceiling
+    // slab when they stood with their back to a wall, which blacked out the view.
+    cameraGoal.set(camX, Math.min(CEILING_Y - 0.5, 2.25 + Math.max(0, 2.9 - room) * 0.55), camZ);
     lookGoal.set(at.x + forward.x * 3, 1.3 + lookTilt * 3, at.z + forward.z * 3);
   }
   // The view through their eyes follows closely. Moving out to an object, or back, is a slower glide.
