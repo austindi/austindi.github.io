@@ -226,17 +226,62 @@ beam.position.set(0, 0.3, 0);
 const arm = new Mesh(new BoxGeometry(1.5, 0.045, 0.24), steel);
 arm.position.x = 0.7;
 beam.add(arm);
-const holder = new Mesh(new BoxGeometry(0.6, 0.32, 0.5), new MeshStandardMaterial({ color: "#4a5862", roughness: 0.5, metalness: 0.4 }));
-holder.position.set(1.7, 0.12, 0);
-beam.add(holder);
+// The cantilever is not left hanging in the air. It grows out of a silicon chip, the chip is clipped
+// into a probe holder, and the holder's arm runs up to the microscope head, out of view.
+const silicon = new MeshStandardMaterial({ color: "#3d4b5c", roughness: 0.18, metalness: 0.85 });
+const body = new MeshStandardMaterial({ color: "#59636b", roughness: 0.45, metalness: 0.6 });
+const chip = new Mesh(new BoxGeometry(0.75, 0.2, 0.72), silicon);
+chip.position.set(1.78, 0.08, 0);
+beam.add(chip);
+// The holder's seat under the chip's far end, and the spring clip that presses the chip into it.
+const seat = new Mesh(new BoxGeometry(1.0, 0.3, 1.0), body);
+seat.position.set(2.45, 0.12, 0);
+beam.add(seat);
+const clip = new Mesh(new BoxGeometry(0.75, 0.035, 0.2), steel);
+clip.position.set(2.05, 0.215, 0);
+clip.rotation.z = 0.06;
+beam.add(clip);
+const clipScrew = new Mesh(new CylinderGeometry(0.07, 0.07, 0.06, 16), steel);
+clipScrew.position.set(2.42, 0.3, 0);
+beam.add(clipScrew);
+// The arm: up and away from the sample at an angle, as probe holders are, to leave the laser a
+// clear line to the cantilever.
+const ARM_LENGTH = 9;
+const ARM_TILT = 1.05;
+const holderArm = new Mesh(new BoxGeometry(ARM_LENGTH, 0.42, 0.7), body);
+holderArm.rotation.z = ARM_TILT;
+holderArm.position.set(2.7 + (Math.cos(ARM_TILT) * ARM_LENGTH) / 2, 0.2 + (Math.sin(ARM_TILT) * ARM_LENGTH) / 2, 0);
+beam.add(holderArm);
 lever.add(beam);
-// The laser that reads the bend: down onto the back of the cantilever and off again.
+// The laser that reads the bend: down from the head onto the back of the cantilever and off again
+// to the detector. Both ends are up in the head, out of view.
 const laser = new MeshBasicMaterial({ color: "#ff4338", transparent: true, opacity: 0.85 });
+const RAY = 9;
 for (const lean of [-0.24, 0.3]) {
-  const ray = new Mesh(new CylinderGeometry(0.012, 0.012, 3.4, 6), laser);
-  ray.position.set(0.25 + lean * 1.7, 0.33 + 1.7 * Math.cos(lean), 0);
+  const ray = new Mesh(new CylinderGeometry(0.012, 0.012, RAY, 6), laser);
+  ray.position.set(0.25 + (lean * RAY) / 2, 0.33 + (RAY / 2) * Math.cos(lean), 0);
   ray.rotation.z = -lean;
   lever.add(ray);
+}
+// The spot of laser light on the back of the cantilever.
+const laserSpot = new Mesh(new CylinderGeometry(0.05, 0.05, 0.004, 16), new MeshBasicMaterial({ color: "#ff8a7a" }));
+laserSpot.position.set(0.25, 0.026, 0);
+beam.add(laserSpot);
+// The cantilever is mounted at a slope, as in a real AFM, so that only the tip is near the sample
+// and the chip and holder behind it stay well above.
+const TILT = 0.2;
+beam.rotation.z = TILT;
+// How high the tip has to be at (x, z) for the whole probe to clear the surface. Usually that is
+// the surface under the tip itself. Beside a hill it is higher: there the tip lifts, and the
+// cantilever and chip pass over the hill and not through it.
+function clearHeight(x: number, z: number) {
+  let y = heightAt(x, z);
+  for (let along = 0.12; along <= 3; along += 0.16) {
+    // The underside of the probe, this far back from the tip.
+    const under = 0.22 + TILT * 0.95 * along;
+    for (const across of [-0.45, 0, 0.45]) y = Math.max(y, heightAt(x + along, z + across) - under);
+  }
+  return y;
 }
 root.add(lever);
 
@@ -323,7 +368,7 @@ onBeforeRender(({ delta, elapsed }) => {
     front = -DEPTH / 2 + (clock / SCAN_SECONDS) * (DEPTH + 0.4);
     const x = Math.sin(clock * 7.5) * (WIDTH / 2) * 0.96;
     const z = Math.min(DEPTH / 2, front);
-    const height = heightAt(x, z);
+    const height = clearHeight(x, z);
     tipAt.set(x, height, z);
     // The cantilever bends with the slope it is climbing.
     deflection = (heightAt(x + 0.08, z) - heightAt(x - 0.08, z)) * 2.2;
@@ -364,7 +409,7 @@ onBeforeRender(({ delta, elapsed }) => {
     tipAt.y += (2.6 - tipAt.y) * ease;
   }
   lever.position.copy(tipAt);
-  beam.rotation.z = deflection * 0.09;
+  beam.rotation.z = TILT + deflection * 0.09;
   scanLine.visible = scanning;
   scanLine.position.set(0, 0.03, Math.min(DEPTH / 2, front));
 
