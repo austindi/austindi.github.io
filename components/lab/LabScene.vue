@@ -2190,8 +2190,8 @@ for (let row = 0; row < 2; row++) {
 // against the back wall like every other object, then moved onto the scenery it belongs to below.
 station("shelf", "Resume & CV", [20, 1.2, WALL_Z + 0.3], [2.4, 2.4, 0.6], 5.2);
 // Close enough to reach the box.
-// They stand a step to the left of the box, so it opens beside them and not behind their back.
-VIEWING_SPOTS.shelf = [19.86, WALL_Z + 1.25];
+// They stand square in front of the box they open, a hand at each side of it.
+VIEWING_SPOTS.shelf = [20.26, WALL_Z + 1.25];
 station("gas", "Gas laws · game", [30, 0.85, WALL_Z + 0.3], [1.3, 1.7, 0.55], 4.2);
 VIEWING_SPOTS.gas = [30, WALL_Z + 1.45];
 station("fridge", "About me", [40, 1.0, WALL_Z + 0.42], [0.9, 2.0, 0.85], 4.6);
@@ -2375,10 +2375,17 @@ let lastStride = 0;
 // The paper they pick up. It rides in their hands and is hidden the rest of the time.
 const heldPaper = new Mesh(new BoxGeometry(0.3, 0.004, 0.4), solid("#f3f4ef", { roughness: 1 }));
 // It sits in the right hand, reaching across to the left, so it travels with the hands from the table up.
-heldPaper.position.set(-0.22, -0.3, 0.05);
+// Centred between the two hands, with its plane passing between the thumb and the fingers of each:
+// set forward of the palm, as it was, the sheet hung in the air a few centimetres in front of them.
+heldPaper.position.set(-0.151, -0.32, 0);
 heldPaper.rotation.x = 0.9;
 heldPaper.visible = false;
 resident.elbows[1].add(heldPaper);
+// The paper rides on one forearm, which angles inward to grip it. These undo that lean, so the sheet
+// stays square between the two hands.
+const paperTurn = heldPaper.quaternion.clone();
+const AXIS_X = new Vector3(1, 0, 0);
+const AXIS_Z = new Vector3(0, 0, 1);
 // 0 standing normally, 1 fully into the action for the selected object.
 let acting = 0;
 let actingKind: "sit" | "peer" | "pick" | "call" | "open" | null = null;
@@ -3149,9 +3156,34 @@ for (let row = 0; row < 2; row++) {
     sheet.rotation.y = (row - seat) * 0.12;
     const pencil = tube(root, 0.004, 0.16, [x + 0.14, 0.791, z + 0.05], solid("#e0b23a"), "z");
     pencil.rotation.z = 0.3;
-    const bag = box(root, [0.3, 0.4, 0.17], [x + 0.72, 0.2, z + 0.7], solid(["#2f4f7a", "#7a2f3a", "#33573d", "#4a4a52"][row * 2 + seat], { roughness: 0.9 }));
+    // A backpack on the floor beside the desk: the body, a front pocket with a zip, a grab handle
+    // on top, and two padded shoulder straps looping down its back.
+    const cloth = solid(["#2f4f7a", "#7a2f3a", "#33573d", "#4a4a52"][row * 2 + seat], { roughness: 0.9 });
+    const trim = solid("#1c2023", { roughness: 0.9 });
+    const bag = new Group();
+    bag.position.set(x + 0.72, 0, z + 0.7);
     bag.rotation.y = 0.3 - seat * 0.5;
-    box(root, [0.22, 0.14, 0.03], [x + 0.72 + Math.sin(bag.rotation.y) * 0.1, 0.14, z + 0.7 + Math.cos(bag.rotation.y) * 0.1], solid("#1c2023", { roughness: 0.9 })).rotation.y = bag.rotation.y;
+    box(bag, [0.3, 0.36, 0.17], [0, 0.18, 0], cloth);
+    // The rounded top.
+    const crown = tube(bag, 0.085, 0.3, [0, 0.36, 0], cloth, "x");
+    crown.scale.set(1, 0.6, 1);
+    box(bag, [0.22, 0.15, 0.035], [0, 0.13, 0.1], cloth);
+    box(bag, [0.2, 0.008, 0.004], [0, 0.19, 0.119], trim);
+    box(bag, [0.24, 0.008, 0.004], [0, 0.33, 0.087], trim);
+    const grab = new Mesh(new TorusGeometry(0.035, 0.008, 8, 16, Math.PI), trim);
+    grab.position.set(0, 0.405, -0.03);
+    bag.add(grab);
+    for (const side of [-1, 1]) {
+      // Each strap leaves the top of the back, bows out, and comes back in at the bottom corner.
+      const strap = new Mesh(new TorusGeometry(0.165, 0.014, 8, 24, Math.PI), trim);
+      strap.scale.set(1, 0.42, 1.9);
+      strap.rotation.set(0, -Math.PI / 2, Math.PI / 2);
+      strap.position.set(side * 0.085, 0.2, -0.085);
+      bag.add(strap);
+      // The adjuster buckle near the bottom of the strap.
+      box(bag, [0.034, 0.02, 0.012], [side * 0.085, 0.1, -0.135], solid("#8a9094", { roughness: 0.4, metalness: 0.6 }));
+    }
+    root.add(bag);
   }
 }
 
@@ -3393,6 +3425,7 @@ onBeforeRender(({ delta, elapsed }) => {
     let nod = 0;
     heldPaper.visible = false;
     let oneArm = false;
+    let pinch = 0; // how far the arms angle in toward each other
     // The handset is in the hand from the moment it leaves the cradle.
     const onThePhone = actingKind === "call" && acting > 0.45;
     heldHandset.visible = onThePhone;
@@ -3423,8 +3456,9 @@ onBeforeRender(({ delta, elapsed }) => {
       elbow = -0.12 - 0.5 * reach * (1 - toEar) - 2.15 * toEar;
       nod = -0.05 * toEar;
     } else if (actingKind === "open") {
-      // The right arm reaches out to the handle, pulls the door round, then comes back down.
-      oneArm = true;
+      // At the fridge the right arm reaches out to the handle, pulls the door round, then comes back
+      // down. At the shelf both hands take the box, one at each side.
+      oneArm = actingAt !== "shelf";
       // At the shelf the hand stays on the lid, holding the box open.
       const reach = actingAt === "shelf" ? Math.min(1, acting / 0.5) * (1 - 0.25 * Math.max(0, (acting - 0.6) / 0.4)) : Math.sin(Math.PI * Math.min(1, acting / 0.85));
       shoulder = -1.15 * reach;
@@ -3441,6 +3475,9 @@ onBeforeRender(({ delta, elapsed }) => {
       // Elbows fold on the way out so the hands clear the table edge, then straighten at the stack.
       elbow = -0.12 - 1.5 * Math.sin(Math.PI * reach) * (1 - hold) - 1.35 * hold;
       nod = 0.2 * reach * (1 - hold) + 0.35 * hold;
+      // The sheet is narrower than the shoulders, so the arms angle in until the palms are on its
+      // edges. Hanging straight down, the hands were a few centimetres clear of the paper each side.
+      pinch = 0.125 * reach;
       heldPaper.visible = acting > 0.35;
     }
     // Seated they face the wall, so back onto the seat is toward the camera.
@@ -3454,6 +3491,13 @@ onBeforeRender(({ delta, elapsed }) => {
       const working = !oneArm || index === 1;
       resident.arms[index].rotation.x = -swing * 0.35 + (working ? shoulder : 0);
       resident.elbows[index].rotation.x = working ? elbow : -0.12;
+      resident.arms[index].rotation.z = (index === 0 ? 1 : -1) * pinch;
+      if (index === 1) {
+        heldPaper.quaternion
+          .setFromAxisAngle(AXIS_X, -elbow)
+          .multiply(paperTurn.setFromAxisAngle(AXIS_Z, pinch))
+          .multiply(paperTurn.setFromAxisAngle(AXIS_X, elbow + 0.9));
+      }
     }
     // Walking, they face where they are going. At a selected object they face it and tilt their head
     // at it. Standing idle they keep the way they were facing.
@@ -3602,8 +3646,11 @@ onBeforeRender(({ delta, elapsed }) => {
     for (;;) {
       // Kept inside the room the object is in.
       const [west, east] = roomWalls(roomOf(aim.x));
-      camX = Math.max(west + 0.4, Math.min(east - 0.4, aim.x + Math.sin(target.turn) * out));
-      camZ = Math.max(WALL_Z + 0.4, Math.min(roomFront(roomOf(aim.x)) - 0.4, aim.z + Math.cos(target.turn) * out));
+      // At the shelf the camera stands off to one side, along the wall. From straight behind, the
+      // scientist's back would hide the box they are opening.
+      const aside = target.id === "shelf" ? 1.5 : 0;
+      camX = Math.max(west + 0.4, Math.min(east - 0.4, aim.x + Math.sin(target.turn) * out + Math.cos(target.turn) * aside));
+      camZ = Math.max(WALL_Z + 0.4, Math.min(roomFront(roomOf(aim.x)) - 0.4, aim.z + Math.cos(target.turn) * out - Math.sin(target.turn) * aside));
       if (out <= 1.8 || !insideFurniture(camX, camZ, target.id)) break;
       out -= 0.25;
     }
