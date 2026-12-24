@@ -310,7 +310,11 @@ box(root, [ROOM_WIDTH, 0.1, 0.05], [0, 1.42, WALL_Z + 0.025], solid("#d9dddb", {
 for (let socket = -7; socket <= 7; socket += 2.3) box(root, [0.16, 0.075, 0.012], [socket, 1.42, WALL_Z + 0.056], solid("#f3f4f2", { roughness: 0.4 }));
 // Ceiling light fittings: a housing with a bright diffuser.
 for (const x of [OFFICE_X - 2.9, OFFICE_X + 2.9, -5.2, 0, 5.2, CLASS_X - 2.8, CLASS_X + 2.8]) {
-  for (const z of [WALL_Z + 1.9, WALL_Z + 5.7, WALL_Z + 9.5]) {
+  // In the lab the three rows sit a quarter, a half and three quarters of the way down the room,
+  // 2.4 m clear of the wall at each end. On the shared spacing the first row was close to the back
+  // wall and the last sat hard against the front one.
+  const inLab = Math.abs(x) < SIDE_X;
+  for (const z of inLab ? [WALL_Z + 2.4, WALL_Z + 4.8, WALL_Z + 7.2] : [WALL_Z + 1.9, WALL_Z + 5.7, WALL_Z + 9.5]) {
     box(root, [3.4, 0.08, 0.5], [x, CEILING_Y - 0.04, z], solid("#cfd4d2", { roughness: 0.5 })).userData.noShadow = true;
     box(root, [3.2, 0.03, 0.36], [x, CEILING_Y - 0.09, z], new MeshBasicMaterial({ color: "#f6fbf8" }));
   }
@@ -2868,12 +2872,14 @@ const grille = drawn(64, 64, (ctx) => {
   for (let slat = 0; slat < 7; slat++) ctx.fillRect(6, 7 + slat * 8, 52, 4);
 });
 for (const [west, east, back, front] of ROOMS) {
-  for (const [fx, fz] of [[0.25, 0.3], [0.75, 0.7]]) {
+  // The lab's vents sit between its rows of lights.
+  const lab = west > -SIDE_X - 0.5 && east < SIDE_X + 0.5;
+  for (const [fx, fz] of lab ? [[0.25, 0.37], [0.75, 0.63]] : [[0.25, 0.3], [0.75, 0.7]]) {
     const vent = picture(root, [0.58, 0.58], [west + (east - west) * fx, CEILING_Y - 0.004, back + (front - back) * fz], grille);
     vent.rotation.x = Math.PI / 2;
     vent.userData.noShadow = true;
   }
-  for (const [fx, fz] of [[0.3, 0.75], [0.7, 0.28], [0.5, 0.5]]) {
+  for (const [fx, fz] of [[0.3, 0.75], [0.7, 0.28], [0.5, 0.34]]) {
     const x = west + (east - west) * fx;
     const z = back + (front - back) * fz;
     tube(root, 0.016, 0.07, [x, CEILING_Y - 0.035, z], frame).userData.noShadow = true;

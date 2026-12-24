@@ -451,8 +451,74 @@ const coneGeometry = new ConeGeometry(0.17, TIP_LENGTH, 48, 12);
 coneGeometry.setAttribute("color", new BufferAttribute(new Float32Array(coneGeometry.attributes.position.count * 3), 3));
 const cone = new Mesh(coneGeometry, new MeshBasicMaterial({ vertexColors: true }));
 cone.rotation.x = Math.PI;
-const holder = new Mesh(new CylinderGeometry(0.17, 0.17, 0.45, 48), new MeshBasicMaterial({ color: "#39413e" }));
-holder.position.y = TIP_LENGTH / 2 + 0.225;
+// The tip is not left hanging in the air. As in a real microscope, the etched wire is clamped in a
+// tip holder, the holder sits on the end of a piezo tube (the scanner that moves the tip), and the
+// tube hangs from the microscope's body, which runs up out of view.
+// Nothing in this scene is lit, so each part gets its roundness from a texture: dark at the edges
+// and bright along one side, wrapped round it.
+function roundShade(base, seams = 0) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 8;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 256, 8);
+  // Two turns of light and shadow round the part, so it reads as round from either side.
+  const shade = ctx.createLinearGradient(0, 0, 256, 0);
+  for (let turn = 0; turn < 2; turn++) {
+    shade.addColorStop(turn * 0.5, "rgba(0, 0, 0, 0.55)");
+    shade.addColorStop(turn * 0.5 + 0.2, "rgba(255, 255, 255, 0.3)");
+    shade.addColorStop(turn * 0.5 + 0.32, "rgba(0, 0, 0, 0)");
+  }
+  shade.addColorStop(1, "rgba(0, 0, 0, 0.55)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 256, 8);
+  // The gaps between the electrodes on a piezo tube.
+  ctx.fillStyle = "rgba(40, 30, 10, 0.75)";
+  for (let seam = 0; seam < seams; seam++) ctx.fillRect((seam + 0.5) * (256 / seams) - 2, 0, 4, 8);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = "srgb";
+  return new MeshBasicMaterial({ map: texture });
+}
+const steelShade = roundShade("#8d979b");
+const darkShade = roundShade("#3b4346");
+const holder = new Group();
+// part(radius at its top, radius at its bottom, height, how far its bottom is above the top of the cone)
+let stacked = TIP_LENGTH / 2;
+function part(top, bottom, height, material, into = holder) {
+  const mesh = new Mesh(new CylinderGeometry(top, bottom, height, 48), material);
+  mesh.position.y = stacked + height / 2;
+  stacked += height;
+  into.add(mesh);
+  return mesh;
+}
+// The wire's shank, then the collet that grips it, with the screw that tightens it.
+part(0.17, 0.17, 0.22, darkShade);
+part(0.27, 0.2, 0.34, steelShade);
+const screw = new Mesh(new CylinderGeometry(0.045, 0.045, 0.16, 16), darkShade);
+screw.rotation.z = Math.PI / 2;
+screw.position.set(0.27, stacked - 0.15, 0);
+holder.add(screw);
+// The plate the holder snaps onto, and the ceramic ring that insulates it from the scanner.
+part(0.36, 0.36, 0.07, roundShade("#c9a44c"));
+part(0.3, 0.3, 0.1, roundShade("#e9e4d6"));
+// Everything above here is hidden in the top-down view, where it would sit between the camera and
+// the surface.
+const scanner = new Group();
+// The piezo tube: gold electrodes in four quarters, with a wire soldered to each.
+const tubeFrom = stacked;
+part(0.3, 0.3, 2.5, roundShade("#c9a44c", 4), scanner);
+for (let wire = 0; wire < 4; wire++) {
+  const angle = (wire / 4) * Math.PI * 2 + 0.3;
+  const lead = new Mesh(new CylinderGeometry(0.014, 0.014, 2.5, 6), new MeshBasicMaterial({ color: ["#c0392b", "#2f6fb0", "#d9a441", "#2e8b57"][wire] }));
+  lead.position.set(Math.cos(angle) * 0.33, tubeFrom + 1.55, Math.sin(angle) * 0.33);
+  scanner.add(lead);
+}
+// The flange it is glued into, and the microscope body above, which carries on out of view.
+part(0.4, 0.4, 0.14, steelShade, scanner);
+part(0.34, 0.34, 0.5, darkShade, scanner);
+part(0.44, 0.44, 9, steelShade, scanner);
+holder.add(scanner);
 const glowCanvas = document.createElement("canvas");
 glowCanvas.width = 64;
 glowCanvas.height = 64;
@@ -722,6 +788,7 @@ onBeforeRender(({ delta, elapsed }) => {
   tipLift += (wantedLift - tipLift) * Math.min(1, dt * 6);
   const surface = heightAt(tipSpot.x, tipSpot.y) * RELIEF * revealedAt(tipSpot.x, tipSpot.y);
   tip.position.copy(toScene(tipSpot.x, tipSpot.y, surface + tipLift + TIP_LENGTH / 2));
+  scanner.visible = !control.top;
   // The closer the tip rides, the brighter it lights the surface beneath it.
   const closeness = Math.max(0, 1 - tipLift);
   uniforms.uTip.value.set(tipSpot.x, tipSpot.y, 0.25 + 0.75 * closeness);
