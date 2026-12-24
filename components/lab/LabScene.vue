@@ -2356,6 +2356,8 @@ defineExpose({ contactAt, walkTime });
 let lastScreen = -1;
 
 const { camera: activeCamera, renderer, scene } = useTres();
+// Without this the closed view stays in memory. See the composable for why.
+useReleaseScene();
 
 // Everything solid casts and receives shadows. Screens, signs, labels and click boxes do not.
 root.traverse((object: any) => {

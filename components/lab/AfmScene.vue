@@ -260,6 +260,8 @@ const PRESS_SECONDS = 1.9;
 const tipAt = new Vector3(0, 2.4, 0);
 
 const { camera: activeCamera } = useTres();
+// Without this the closed view stays in memory. See the composable for why.
+useReleaseScene();
 const { onBeforeRender } = useLoop();
 
 function featureUnder(at: { x: number; y: number }, camera: any) {
