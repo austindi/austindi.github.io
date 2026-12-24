@@ -201,6 +201,8 @@ applyTheme();
 
 // ----- Animation -----
 const { camera, renderer, invalidate } = useTres();
+// Without this the closed view stays in memory. See the composable for why.
+useReleaseScene();
 const { onBeforeRender } = useLoop();
 
 const raycaster = new Raycaster();

@@ -3,14 +3,15 @@
     <section class="container lab__head">
       <div>
         <p class="label">Lab view</p>
-        <h1 class="lab__title">Welcome to the lab.</h1>
+        <h1 class="lab__title">Welcome to Dr. Dave's Lab.</h1>
         <p class="lab__intro">
-          Everything on this site, laid out as a room. You are the scientist: walk around, or pick an object to see what it holds.
+          Everything on this site, laid out as three rooms: the lab, an office on the left and a classroom on the right.
+          You are the scientist: walk around, or pick an object to see what it holds.
         </p>
       </div>
       <div class="lab__quick">
         <button type="button" class="btn btn--primary" @click="touring ? stopTour() : startTour()">
-          {{ touring ? `Stop the tour (${tourStep} of ${listed.length})` : "Take the tour" }}
+          {{ touring ? `Stop the tour (${tourStep} of ${tourStops.length})` : "Take the tour" }}
         </button>
         <!-- The notebook: everything in the room, with a tick on what has been opened. Picking one opens it at once. -->
         <div class="lab-notes" @click.stop>
@@ -82,6 +83,9 @@
             <kbd v-if="!touch">E</kbd> Open the {{ nearStation.object === nearStation.object.toUpperCase() ? nearStation.object : nearStation.object.toLowerCase() }}
           </button>
           <p v-else-if="supported && !current && useStick" class="lab__hint label">Stick to walk and turn · tap the floor or an object</p>
+          <p v-else-if="isDoor(current?.id)" class="lab__hint label">Leaving the lab…</p>
+          <p v-else-if="current?.id === 'stm' && !opened" class="lab__hint label">Opening the career scan…</p>
+          <p v-else-if="current && !opened" class="lab__hint label">On the way…</p>
           <p v-else-if="supported && !current" class="lab__hint label">
             <kbd>W</kbd><kbd>S</kbd> walk · <kbd>A</kbd><kbd>D</kbd> turn · drag to look · click the floor or an object · <kbd>Esc</kbd> stops interacting
           </p>
@@ -289,7 +293,7 @@
         </div>
 
         <!-- The phone: three ways to get in touch, as the contacts on its screen. -->
-        <div v-if="opened === 'phone'" class="lab-phone" role="dialog" aria-label="Contact" @click.stop>
+        <div v-if="isPhone(opened)" class="lab-phone" role="dialog" aria-label="Contact" @click.stop>
           <div class="lab-phone__body">
             <p class="lab-phone__status" aria-hidden="true"><span>Lab line</span><span>● Connected</span></p>
             <p class="lab-phone__lead">Say hello</p>
@@ -313,10 +317,23 @@
         </div>
 
         <!-- The shelf's boxes hold the resume (one version per box) and the CV, the fridge is about me, and the gas cylinders are a game. -->
-        <LabArchive v-if="opened === 'shelf'" @click.stop @close="select(null)" />
+        <LabArchive v-if="opened === 'shelf'" @click.stop @close="select(null)" @flip="sound.ruffle()" />
         <LabFridge v-if="opened === 'fridge'" @click.stop @close="select(null)" />
         <LabGasGame v-if="opened === 'gas'" @click.stop @close="select(null)" />
         <LabPendulumGame v-if="opened === 'pendulum'" @click.stop @close="select(null)" />
+        <LabSlitGame v-if="opened === 'slit'" @click.stop @close="select(null)" />
+        <!-- The lab's own computer is the research. The office has the server rack. The classroom has
+             three objects that open the same chalkboard on their own topic. -->
+        <LabResearch v-if="opened === 'research'" @click.stop @close="select(null)" />
+        <LabRack v-if="opened === 'rack'" @click.stop @close="select(null)" />
+        <LabPhotos v-if="opened === 'photos'" @click.stop @close="select(null)" @flip="sound.ruffle()" />
+        <LabClassroom
+          v-if="opened === 'teaching' || opened === 'tutoring' || opened === 'mentoring'"
+          :key="opened"
+          :start="opened"
+          @click.stop
+          @close="select(null)"
+        />
         <LabBeamGame v-if="opened === 'beam'" @click.stop @close="select(null)" />
         <!-- The atomic force microscope shows the things done for fun. -->
         <LabAfm v-if="opened === 'afm'" @click.stop @close="select(null)" />
@@ -334,7 +351,7 @@
           <button type="button" class="lab-overlay__close" aria-label="Close the door" @click="select(null)">×</button>
         </div>
 
-        <aside v-if="current && !ownView.includes(current.id)" class="lab-panel" aria-live="polite" @click.stop>
+        <aside v-if="current && !ownView.includes(current.id) && !isDoor(current.id)" class="lab-panel" aria-live="polite" @click.stop>
           <button type="button" class="lab-panel__close" aria-label="Close and see the whole room" @click="select(null)">×</button>
           <p class="label lab-panel__eyebrow">{{ current.eyebrow }}</p>
           <h2 class="lab-panel__title">{{ current.title }}</h2>
@@ -401,7 +418,28 @@ type StationContent = {
 const certificates = ref<Item[]>([]);
 
 // Everything that can be opened and read. The door is left out: it is the way out of the lab.
-const listed = computed(() => stations.value.filter((entry) => entry.id !== "door"));
+// Each room has a door, and every one of them leaves the lab.
+const isDoor = (id: string | null | undefined) => Boolean(id?.startsWith("door"));
+// There is a contact phone in the office and in the lab. Both open the same screen.
+const isPhone = (id: string | null | undefined) => Boolean(id?.startsWith("phone"));
+// The notebook lists each kind of thing once: no doors, and one phone, not three.
+// The notebook and the tour go round the building in order, a room at a time and a wall at a time,
+// so the scientist never crosses back through a door they have just used: the lab first, then the
+// office, then the classroom, and the games last.
+const GAMES = ["slit", "laser", "scope", "beam", "gas", "pendulum"];
+const ROUND = [
+  "stm", "afm", "posters", "whiteboard", "papers", "research", "fridge",
+  "computer", "phone", "shelf", "awards", "photos", "rack", "badges",
+  "teaching", "tutoring", "mentoring",
+  ...GAMES,
+];
+const listed = computed(() =>
+  stations.value
+    .filter((entry) => !isDoor(entry.id) && entry.id !== "phone-lab")
+    .sort((a, b) => ROUND.indexOf(a.id) - ROUND.indexOf(b.id))
+);
+// The tour shows what the site is about and leaves the games for the visitor to find.
+const tourStops = computed(() => listed.value.filter((entry) => !GAMES.includes(entry.id)));
 const stations = computed<StationContent[]>(() => [
   {
     id: "computer",
@@ -479,23 +517,79 @@ const stations = computed<StationContent[]>(() => [
     items: certificates.value,
     more: { label: "About me", to: "/about" },
   },
-  {
-    id: "phone",
+  ...["phone", "phone-lab"].map((id) => ({
+    id,
     object: "Phone",
     eyebrow: "Contact · pick it up",
     title: "Say hello",
     text: `I am based in ${siteMeta.location} and glad to talk about engineering roles and hard systems problems.`,
     items: [],
-  },
-  {
-    id: "door",
+  })),
+  ...["door", "door-office", "door-class"].map((id) => ({
+    id,
     object: "Door",
     eyebrow: "Exit · back to the home page",
     title: "Leave the lab",
     text: "The way out: back to the standard site.",
     items: [],
-  },
+  })),
 
+  {
+    id: "research",
+    object: "Research workstation",
+    eyebrow: "Lab · the Ph.D. and research software",
+    title: "Research",
+    text: "The Ph.D. in brief, with the papers, talks and the research software behind them.",
+    items: [],
+  },
+  {
+    id: "rack",
+    object: "Server rack",
+    eyebrow: "Office · infrastructure",
+    title: "Infrastructure",
+    text: "AWS, HPC clusters, Terraform, containers and delivery pipelines, with the work that ran on each.",
+    items: [],
+  },
+  {
+    id: "photos",
+    object: "Filing cabinet",
+    eyebrow: "Office · photos",
+    title: "Photos",
+    text: "A drawer of folders with photos in them.",
+    items: [],
+  },
+  {
+    id: "teaching",
+    object: "Podium",
+    eyebrow: "Classroom · teaching",
+    title: "Teaching",
+    text: "Physics 1 and 2 at the college level, and a First Year Experience class.",
+    items: [],
+  },
+  {
+    id: "tutoring",
+    object: "Tutoring table",
+    eyebrow: "Classroom · tutoring",
+    title: "Tutoring",
+    text: "Math and science, from grade 6 to graduate school.",
+    items: [],
+  },
+  {
+    id: "mentoring",
+    object: "Mentoring board",
+    eyebrow: "Classroom · mentoring",
+    title: "Mentoring",
+    text: "Research mentoring, interns, and the APS Bridge Program.",
+    items: [],
+  },
+  {
+    id: "slit",
+    object: "Double slit",
+    eyebrow: "Game · build the interference pattern",
+    title: "Double slit",
+    text: "Fire particles through two slits and tune the pattern they build up on the screen.",
+    items: [],
+  },
   {
     id: "pendulum",
     object: "Pendulum",
@@ -531,7 +625,7 @@ const stations = computed<StationContent[]>(() => [
   {
     id: "fridge",
     object: "Fridge",
-    eyebrow: "About me · open the door",
+    eyebrow: "Lab · about me",
     title: "About me",
     text: "Who I am, what I bring and where I studied.",
     items: [],
@@ -578,7 +672,7 @@ const nearStation = computed(() => stations.value.find((entry) => entry.id === n
 
 // These objects do not use the summary panel. The computer, the papers, the poster board, the
 // certificates and the whiteboard open their own view over the room, and the microscope opens the career scan.
-const ownView = ["computer", "papers", "posters", "awards", "badges", "whiteboard", "phone", "stm", "laser", "scope", "shelf", "fridge", "gas", "afm", "pendulum", "beam"];
+const ownView = ["computer", "papers", "posters", "awards", "badges", "whiteboard", "phone", "phone-lab", "stm", "laser", "scope", "shelf", "fridge", "gas", "afm", "pendulum", "beam", "slit", "research", "rack", "photos", "teaching", "tutoring", "mentoring"];
 // Which of those views is showing. It opens a moment after the click, once the camera has moved in.
 const opened = ref<string | null>(null);
 let leaving = 0;
@@ -587,6 +681,8 @@ let opening = 0;
 // ----- Sound -----
 const sound = useLabSound();
 control.onStep = () => sound.step();
+// The scene keeps control.room up to date. The background sounds follow the room the scientist is in.
+sound.follow(() => control.room ?? 0);
 
 // ----- The notebook: which objects have been opened on this visit -----
 // It is kept only in the page, so refreshing or coming back later starts a fresh notebook.
@@ -679,12 +775,13 @@ async function startTour() {
   const run = ++tourRun;
   touring.value = true;
   stage.value?.scrollIntoView({ behavior: control.reduced ? "auto" : "smooth", block: "center" });
-  for (let index = 0; index < listed.value.length && run === tourRun; index++) {
-    const id = listed.value[index].id;
+  for (let index = 0; index < tourStops.value.length && run === tourRun; index++) {
+    const id = tourStops.value[index].id;
     tourStep.value = index + 1;
     select(id, true);
     // Wait for the scientist to get there and the view to open, then give it a few seconds on screen.
-    for (let waited = 0; waited < 12000 && run === tourRun && opened.value !== id; waited += 200) await pause(200);
+    // The walk can cross all three rooms, so this allows for a long one.
+    for (let waited = 0; waited < 40000 && run === tourRun && opened.value !== id; waited += 200) await pause(200);
     if (run !== tourRun) return;
     await pause(3800);
     if (run !== tourRun) return;
@@ -702,7 +799,7 @@ function stopTour() {
 function select(id: string | null, byTour = false) {
   if (!byTour) stopTour();
   stopWalking();
-  if (id === "door") sound.door();
+  if (isDoor(id)) sound.door();
   else if (!id && selected.value) sound.close();
   selected.value = id;
   opened.value = null;
@@ -716,7 +813,7 @@ function select(id: string | null, byTour = false) {
   control.panelShift = id && ownView.includes(id) ? 0 : wide?.matches ? 1 : 0;
   // The door is the way out. Once the scientist has reached it and it has swung open, the visitor
   // goes back to the home page, in the standard view so that page does not send them straight back.
-  if (id === "door") {
+  if (isDoor(id)) {
     leaving = window.setTimeout(() => {
       saveViewMode("standard");
       navigateTo("/");
@@ -727,6 +824,7 @@ function select(id: string | null, byTour = false) {
       opened.value = id;
       markVisited(id);
       sound.open();
+      sound.use(id);
       // On a phone the view that opens replaces the room, so bring its top to the top of the screen.
       if (narrow.value) nextTick(() => stage.value?.scrollIntoView({ behavior: "auto", block: "start" }));
     }, wait);
@@ -782,6 +880,7 @@ const paper = computed(() => publicationData[paperIndex.value]);
 
 function flipPaper(direction: number) {
   paperTurn.value = direction > 0 ? "paper-next" : "paper-back";
+  sound.ruffle();
   paperIndex.value = (paperIndex.value + direction + publicationData.length) % publicationData.length;
 }
 

@@ -589,6 +589,8 @@ const look = new Vector3(0, 0, 0.7);
 
 const { onBeforeRender } = useLoop();
 const { camera: activeCamera } = useTres();
+// Without this the closed view stays in memory. See the composable for why.
+useReleaseScene();
 
 onBeforeRender(({ delta, elapsed }) => {
   // The camera is created a moment after the scene, so the first frames may not have one yet.

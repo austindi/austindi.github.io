@@ -14,7 +14,7 @@
             class="carton"
             :class="[`carton--${index % 4}`, { 'carton--open': index === open }]"
             :aria-pressed="index === open"
-            @click="open = index"
+            @click="open = index; $emit('flip')"
           >
             <span class="carton__tape" aria-hidden="true" />
             <span class="carton__date">Resume · version {{ index + 1 }} of {{ resumes.length }}</span>
@@ -29,7 +29,7 @@
             class="carton carton--cv"
             :class="{ 'carton--open': open === resumes.length }"
             :aria-pressed="open === resumes.length"
-            @click="open = resumes.length"
+            @click="open = resumes.length; $emit('flip')"
           >
             <span class="carton__tape" aria-hidden="true" />
             <span class="carton__date">CV · the full record</span>
@@ -67,7 +67,8 @@
 // everything: education, every role, publications, talks, posters and awards.
 import { resumes } from "@/data/resumes";
 
-defineEmits<{ (event: "close"): void }>();
+// flip: a different box was opened, so the page can play the sound of paper.
+defineEmits<{ (event: "close"): void; (event: "flip"): void }>();
 
 const open = ref(0);
 // The resume version in the open box, or undefined when the CV's box is the one open.

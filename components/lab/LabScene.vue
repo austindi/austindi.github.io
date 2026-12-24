@@ -33,6 +33,7 @@ import {
   SRGBColorSpace,
   Sprite,
   SpriteMaterial,
+  LatheGeometry,
   TorusGeometry,
   Vector2,
   Vector3,
@@ -168,10 +169,44 @@ function surface(base: string, speckle: number, repeat: [number, number], patter
 
 // ----- Room -----
 // The room is a real box: a back wall, two side walls, a ceiling, and an open front the camera looks through.
-const SIDE_X = 9.6; // side walls
+const SIDE_X = 8.6; // the lab's side walls
 const FRONT_Z = 8.4; // the front wall, opposite the back wall
-const CEILING_Y = 5.4;
-const ROOM_WIDTH = SIDE_X * 2;
+const CEILING_Y = 3.7; // a suspended ceiling at an ordinary height for a lab
+// Three rooms stand side by side, each as wide as the lab: the office on the left, the lab in the
+// middle and the classroom on the right. ROOM_WIDTH is the width of the whole building.
+const ROOM_SPAN = SIDE_X * 2;
+const BUILD_X = SIDE_X * 3; // the building's outer side walls
+const ROOM_WIDTH = BUILD_X * 2;
+// The office is narrower than the other two rooms: it only has to hold a desk, a rack and some walls.
+const OFFICE_WIDTH = 8.5;
+// It is also shallower: its own front wall stands well short of the building's.
+const OFFICE_FRONT = 4.2;
+// The lab has its own front wall too, a little short of the building's.
+const LAB_FRONT = 6.6;
+const FRIDGE_Z = 3.1; // where the fridge stands along the lab's right wall
+const WEST_X = SIDE_X + 0.2 + OFFICE_WIDTH; // distance from the middle of the lab to the office's far wall
+const OFFICE_X = -(SIDE_X + 0.2 + OFFICE_WIDTH / 2); // centre of the office
+// The classroom is smaller than the lab too, in both directions.
+const CLASS_WIDTH = 11;
+const CLASS_FRONT = 6.0;
+const EAST_X = SIDE_X + 0.2 + CLASS_WIDTH; // the classroom's far wall
+const CLASS_X = SIDE_X + 0.2 + CLASS_WIDTH / 2; // centre of the classroom
+// Which room a point is in: -1 the office, 0 the lab, 1 the classroom.
+const roomOf = (x: number) => Math.max(-1, Math.min(1, Math.round(x / ROOM_SPAN)));
+// The left and right walls of a room, as x positions. The rooms are not all the same width.
+// How far a room runs toward the front.
+const roomFront = (room: number) => (room < 0 ? OFFICE_FRONT : room === 0 ? LAB_FRONT : CLASS_FRONT);
+const roomWalls = (room: number): [number, number] =>
+  room < 0 ? [-(SIDE_X + 0.2 + OFFICE_WIDTH), -(SIDE_X + 0.2)] : room > 0 ? [SIDE_X + 0.2, EAST_X] : [-SIDE_X, SIDE_X];
+// The doorways in the two inner walls: [the wall's x, the middle of the gap along z].
+const DOOR_GAP = 1.7;
+// Each inner wall is 0.2 thick and stands just outside the lab, so the lab's own wall face stays at
+// SIDE_X, where its objects were built to hang. INNER is the wall's far face, in the room next door.
+const INNER = SIDE_X + 0.2;
+const DOORWAYS: [number, number][] = [
+  [-(SIDE_X + 0.1), WALL_Z + 0.95],
+  [SIDE_X + 0.1, 0.15],
+];
 const ROOM_DEPTH = FRONT_Z - WALL_Z;
 // The walls, floor and ceiling run on past the walkable floor, so the camera always stands inside the room.
 const SHELL_DEPTH = ROOM_DEPTH + 13;
@@ -179,9 +214,30 @@ const SHELL_DEPTH = ROOM_DEPTH + 13;
 const wallMaterial = new MeshStandardMaterial({ map: surface("#b9c0bc", 0.05, [8, 3.5]), roughness: 0.95, metalness: 0 });
 box(root, [ROOM_WIDTH + 0.4, CEILING_Y, 0.2], [0, CEILING_Y / 2, WALL_Z - 0.1], wallMaterial);
 const sideWallMaterial = new MeshStandardMaterial({ map: surface("#b3bab6", 0.05, [4, 3.5]), roughness: 0.95, metalness: 0 });
-for (const side of [-1, 1]) {
-  box(root, [0.2, CEILING_Y, SHELL_DEPTH], [side * (SIDE_X + 0.1), CEILING_Y / 2, WALL_Z + (SHELL_DEPTH) / 2], sideWallMaterial);
-  box(root, [0.04, 0.14, SHELL_DEPTH], [side * (SIDE_X - 0.02), 0.07, WALL_Z + (SHELL_DEPTH) / 2], solid("#4a5250", { roughness: 0.6 }));
+const skirting = solid("#4a5250", { roughness: 0.6 });
+// The two outer walls: the office's far wall on the left, the classroom's on the right.
+for (const x of [-WEST_X, EAST_X]) {
+  const side = Math.sign(x);
+  box(root, [0.2, CEILING_Y, ROOM_DEPTH + 0.4], [x + side * 0.1, CEILING_Y / 2, WALL_Z + ROOM_DEPTH / 2], sideWallMaterial);
+  box(root, [0.04, 0.14, ROOM_DEPTH], [x - side * 0.02, 0.07, WALL_Z + ROOM_DEPTH / 2], skirting);
+}
+// The two inner walls, each with a doorway: a length of wall either side of the gap and a piece above it.
+const innerWalls: [number, number, number][] = []; // x, from z, to z: kept for the list of obstacles
+for (const [x, gapZ] of DOORWAYS) {
+  const lengths: [number, number][] = [
+    [WALL_Z, gapZ - DOOR_GAP / 2],
+    [gapZ + DOOR_GAP / 2, FRONT_Z],
+  ];
+  for (const [from, to] of lengths) {
+    box(root, [0.2, CEILING_Y, to - from], [x, CEILING_Y / 2, (from + to) / 2], sideWallMaterial);
+    for (const face of [-1, 1]) box(root, [0.03, 0.14, to - from], [x + face * 0.115, 0.07, (from + to) / 2], skirting);
+    innerWalls.push([x, from, to]);
+  }
+  box(root, [0.2, CEILING_Y - 2.5, DOOR_GAP], [x, 2.5 + (CEILING_Y - 2.5) / 2, gapZ], sideWallMaterial);
+  // A frame round the opening.
+  const trim = solid("#d5d9d7", { roughness: 0.5 });
+  for (const edge of [-1, 1]) box(root, [0.26, 2.5, 0.08], [x, 1.25, gapZ + edge * (DOOR_GAP / 2)], trim);
+  box(root, [0.26, 0.08, DOOR_GAP + 0.08], [x, 2.5, gapZ], trim);
 }
 // The fourth wall closes the room when seen from inside. It is one-sided, so the camera can still
 // look in through it from outside when it pulls back to show an object.
@@ -195,14 +251,51 @@ frontSkirting.rotation.y = Math.PI;
 frontSkirting.position.set(0, 0.07, FRONT_Z - 0.01);
 frontSkirting.userData.noShadow = true;
 root.add(frontSkirting);
-const ceiling = box(root, [ROOM_WIDTH + 0.4, 0.2, SHELL_DEPTH], [0, CEILING_Y + 0.1, WALL_Z + (SHELL_DEPTH) / 2], solid("#d8dcda", { roughness: 1, emissive: "#6f7371" }));
+const ceiling = box(root, [ROOM_WIDTH + 0.4, 0.2, SHELL_DEPTH], [0, CEILING_Y + 0.1, WALL_Z + (SHELL_DEPTH) / 2], new MeshStandardMaterial({
+  // Suspended ceiling tiles, 0.6 square, in a metal grid.
+  map: surface("#d9dddb", 0.07, [(ROOM_WIDTH + 0.4) / 2.4, SHELL_DEPTH / 2.4], (ctx, size) => {
+    ctx.strokeStyle = "rgba(120, 128, 126, 0.9)";
+    ctx.lineWidth = 5;
+    for (let line = 0; line <= 4; line++) {
+      ctx.beginPath();
+      ctx.moveTo((line * size) / 4, 0);
+      ctx.lineTo((line * size) / 4, size);
+      ctx.moveTo(0, (line * size) / 4);
+      ctx.lineTo(size, (line * size) / 4);
+      ctx.stroke();
+    }
+  }),
+  roughness: 1,
+  emissive: "#5d6260",
+}));
 ceiling.userData.noShadow = true;
 // Vinyl floor tiles with thin joints and a slight sheen.
 const floorMaterial = new MeshStandardMaterial({
-  map: surface("#7d8583", 0.09, [ROOM_WIDTH / 1.2, (SHELL_DEPTH) / 1.2], (ctx, size) => {
-    ctx.strokeStyle = "rgba(20, 24, 23, 0.55)";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(0, 0, size, size);
+  // The texture is four tiles by four, so neighbouring tiles differ a little and the scuff marks do
+  // not repeat on every tile.
+  map: surface("#7d8583", 0.09, [ROOM_WIDTH / 4.8, SHELL_DEPTH / 4.8], (ctx, size) => {
+    const tile = size / 4;
+    for (let row = 0; row < 4; row++) {
+      for (let column = 0; column < 4; column++) {
+        const tone = ((row * 7 + column * 13) % 5) - 2;
+        ctx.fillStyle = tone > 0 ? `rgba(255, 255, 255, ${tone * 0.022})` : `rgba(0, 0, 0, ${-tone * 0.03})`;
+        ctx.fillRect(column * tile, row * tile, tile, tile);
+        ctx.strokeStyle = "rgba(20, 24, 23, 0.55)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(column * tile, row * tile, tile, tile);
+      }
+    }
+    // Scuffs from shoes and chair legs: short, faint, curved marks.
+    ctx.lineCap = "round";
+    for (let mark = 0; mark < 26; mark++) {
+      const x = (mark * 197) % size;
+      const y = (mark * 331) % size;
+      ctx.strokeStyle = `rgba(25, 28, 27, ${0.05 + (mark % 4) * 0.025})`;
+      ctx.lineWidth = 1 + (mark % 3);
+      ctx.beginPath();
+      ctx.arc(x, y, 14 + (mark % 5) * 9, mark, mark + 0.5 + (mark % 3) * 0.3);
+      ctx.stroke();
+    }
   }),
   roughness: 0.42,
   metalness: 0,
@@ -216,7 +309,7 @@ box(root, [ROOM_WIDTH, 0.14, 0.04], [0, 0.07, WALL_Z + 0.02], solid("#4a5250", {
 box(root, [ROOM_WIDTH, 0.1, 0.05], [0, 1.42, WALL_Z + 0.025], solid("#d9dddb", { roughness: 0.5 }));
 for (let socket = -7; socket <= 7; socket += 2.3) box(root, [0.16, 0.075, 0.012], [socket, 1.42, WALL_Z + 0.056], solid("#f3f4f2", { roughness: 0.4 }));
 // Ceiling light fittings: a housing with a bright diffuser.
-for (const x of [-5.2, 0, 5.2]) {
+for (const x of [OFFICE_X - 2.9, OFFICE_X + 2.9, -5.2, 0, 5.2, CLASS_X - 2.8, CLASS_X + 2.8]) {
   for (const z of [WALL_Z + 1.9, WALL_Z + 5.7, WALL_Z + 9.5]) {
     box(root, [3.4, 0.08, 0.5], [x, CEILING_Y - 0.04, z], solid("#cfd4d2", { roughness: 0.5 })).userData.noShadow = true;
     box(root, [3.2, 0.03, 0.36], [x, CEILING_Y - 0.09, z], new MeshBasicMaterial({ color: "#f6fbf8" }));
@@ -228,24 +321,81 @@ const obstacles: [number, number, number, number][] = [];
 function blocks(minX: number, maxX: number, minZ: number, maxZ: number) {
   obstacles.push([minX, maxX, minZ, maxZ]);
 }
+// The inner walls stop the scientist, except at the doorways.
+for (const [x, from, to] of innerWalls) blocks(x - 0.1, x + 0.1, from, to);
+// The office's own front wall, and the unused space behind it.
+box(root, [OFFICE_WIDTH + 0.2, CEILING_Y, 0.2], [OFFICE_X, CEILING_Y / 2, OFFICE_FRONT + 0.1], sideWallMaterial);
+box(root, [OFFICE_WIDTH, 0.14, 0.04], [OFFICE_X, 0.07, OFFICE_FRONT - 0.02], solid("#4a5250", { roughness: 0.6 }));
+blocks(-WEST_X, -(SIDE_X + 0.2), OFFICE_FRONT, FRONT_Z);
+// The lab's own front wall, and the unused space behind it.
+box(root, [SIDE_X * 2 + 0.2, CEILING_Y, 0.2], [0, CEILING_Y / 2, LAB_FRONT + 0.1], sideWallMaterial);
+box(root, [SIDE_X * 2, 0.14, 0.04], [0, 0.07, LAB_FRONT - 0.02], solid("#4a5250", { roughness: 0.6 }));
+blocks(-SIDE_X, SIDE_X, LAB_FRONT, FRONT_Z);
+// And the classroom's.
+box(root, [CLASS_WIDTH + 0.2, CEILING_Y, 0.2], [CLASS_X, CEILING_Y / 2, CLASS_FRONT + 0.1], sideWallMaterial);
+box(root, [CLASS_WIDTH, 0.14, 0.04], [CLASS_X, 0.07, CLASS_FRONT - 0.02], solid("#4a5250", { roughness: 0.6 }));
+blocks(SIDE_X + 0.2, EAST_X, CLASS_FRONT, FRONT_Z);
 
 // Furniture along the side walls. It is scenery for now, and marks where more machines can go.
+let fridgeDoor: Group | null = null;
+let shelfBox: Group | null = null;
+let shelfLid: Group | null = null;
+let codeTexture: CanvasTexture | null = null;
+let afmLine: Mesh | null = null;
+const rackLights: Mesh[] = [];
+let cabinetDrawer: Group | null = null;
+let drawerOut = 0;
 {
   const shelfMetal = solid("#aeb5b8", { roughness: 0.45, metalness: 0.7 });
   // Left wall: open shelving with storage boxes and bottles.
   const shelf = new Group();
-  shelf.position.set(-SIDE_X + 0.3, 0, FRONT_Z - 1.6);
+  shelf.position.set(-WEST_X + 0.3, 0, 1.6);
   for (const z of [-1.1, 1.1]) for (const x of [-0.22, 0.22]) box(shelf, [0.04, 2.2, 0.04], [x, 1.1, z], shelfMetal);
   const boxTints = ["#4f6d7a", "#c9a25d", "#7b8c6f", "#8a5a4a", "#d9dcd8"];
   for (let level = 0; level < 4; level++) {
     box(shelf, [0.5, 0.03, 2.24], [0, 0.3 + level * 0.6, 0], shelfMetal);
     for (let item = 0; item < 4; item++) {
+      // One box, at chest height, is the one the scientist pulls out and opens. It is built below.
+      if (level === 1 && item === 1) continue;
       const height = 0.22 + ((level * 3 + item * 5) % 4) * 0.06;
       box(shelf, [0.36, height, 0.4], [0, 0.315 + level * 0.6 + height / 2, -0.8 + item * 0.54], solid(boxTints[(level + item * 2) % boxTints.length], { roughness: 0.9 }));
     }
   }
+  // The box that opens: a file box of papers with a hinged lid, labelled on the front.
+  {
+    const card = solid("#c9a25d", { roughness: 0.9 });
+    shelfBox = new Group();
+    shelfBox.position.set(0, 0.915, -0.26);
+    box(shelfBox, [0.36, 0.2, 0.4], [0, 0.1, 0], card);
+    // Papers showing at the top, once the lid is up.
+    const papers = picture(shelfBox, [0.32, 0.36], [0, 0.202, 0], drawn(128, 144, (ctx) => {
+      ctx.fillStyle = "#f6f7f3";
+      ctx.fillRect(0, 0, 128, 144);
+      ctx.fillStyle = "#1c2421";
+      ctx.fillRect(12, 12, 60, 7);
+      textLines(ctx, 12, 30, 104, 13, "rgba(28, 36, 33, 0.45)", 8);
+    }));
+    papers.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+    const tag = picture(shelfBox, [0.2, 0.09], [0.181, 0.11, 0], drawn(160, 72, (ctx) => {
+      ctx.fillStyle = "#f6f7f3";
+      ctx.fillRect(0, 0, 160, 72);
+      ctx.fillStyle = "#1c2421";
+      ctx.font = "700 30px 'Geist Mono', ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("RESUME", 80, 38);
+    }));
+    tag.rotation.y = Math.PI / 2;
+    // The lid is hinged along the edge nearest the wall.
+    shelfLid = new Group();
+    shelfLid.position.set(-0.19, 0.2, 0);
+    box(shelfLid, [0.38, 0.03, 0.42], [0.19, 0.015, 0], card);
+    box(shelfLid, [0.02, 0.06, 0.42], [0.39, -0.015, 0], card);
+    shelfBox.add(shelfLid);
+    shelf.add(shelfBox);
+  }
   root.add(shelf);
-  blocks(-SIDE_X, -SIDE_X + 0.6, FRONT_Z - 2.8, FRONT_Z - 0.4);
+  blocks(-WEST_X, -WEST_X + 0.6, 0.4, 2.8);
   // Right wall: gas cylinders chained to a rack, and a tall freezer.
   for (let bottle = 0; bottle < 3; bottle++) {
     const z = WALL_Z + 0.5 + bottle * 0.42;
@@ -257,10 +407,31 @@ function blocks(minX: number, maxX: number, minZ: number, maxZ: number) {
   }
   box(root, [0.05, 0.05, 1.4], [SIDE_X - 0.08, 1.0, WALL_Z + 0.92], shelfMetal);
   blocks(SIDE_X - 0.5, SIDE_X, WALL_Z + 0.2, WALL_Z + 1.7);
-  box(root, [0.8, 2.0, 0.85], [SIDE_X - 0.42, 1.0, FRONT_Z - 0.9], solid("#e6e9e7", { roughness: 0.35 }));
-  box(root, [0.02, 0.6, 0.04], [SIDE_X - 0.83, 1.2, FRONT_Z - 1.2], shelfMetal);
-  box(root, [0.01, 0.1, 0.22], [SIDE_X - 0.825, 1.75, FRONT_Z - 0.8], new MeshBasicMaterial({ color: "#0f2a22" }));
-  blocks(SIDE_X - 0.85, SIDE_X, FRONT_Z - 1.35, FRONT_Z - 0.45);
+  // The fridge is in the lab, on the right wall between the classroom doorway and the games.
+  // It is built facing forward and then turned to face into the room.
+  const fridge = new Group();
+  const fridgeWhite = solid("#e6e9e7", { roughness: 0.35 });
+  box(fridge, [0.85, 2.0, 0.72], [0, 1.0, -0.04], fridgeWhite);
+  // The inside, seen when the door is open: a lit back, four shelves and a few things on them.
+  box(fridge, [0.75, 1.86, 0.006], [0, 1.0, 0.322], new MeshBasicMaterial({ color: "#f3f0e2" }));
+  for (const y of [0.45, 0.85, 1.25, 1.62]) box(fridge, [0.75, 0.02, 0.012], [0, y, 0.328], new MeshBasicMaterial({ color: "#b9c2c0" }));
+  const inside: [number, number, number, number, string][] = [
+    [-0.22, 0.56, 0.12, 0.2, "#3f6fa8"], [0.02, 0.54, 0.1, 0.16, "#c0563f"], [0.24, 0.57, 0.09, 0.22, "#3d8f6a"],
+    [-0.15, 0.95, 0.2, 0.18, "#d9a441"], [0.2, 0.97, 0.1, 0.22, "#7a5aa8"],
+    [-0.24, 1.34, 0.09, 0.16, "#3d8f6a"], [0.0, 1.36, 0.12, 0.2, "#c0563f"], [0.22, 1.33, 0.14, 0.14, "#3f6fa8"],
+  ];
+  for (const [x, y, w, h, colour] of inside) box(fridge, [w, h, 0.012], [x, y, 0.33], new MeshBasicMaterial({ color: colour }));
+  // The door hangs on the left edge and swings out when the scientist opens it.
+  fridgeDoor = new Group();
+  fridgeDoor.position.set(-0.425, 0, 0.32);
+  box(fridgeDoor, [0.85, 2.0, 0.08], [0.425, 1.0, 0.04], fridgeWhite);
+  box(fridgeDoor, [0.04, 0.6, 0.03], [0.74, 1.2, 0.095], shelfMetal);
+  box(fridgeDoor, [0.22, 0.1, 0.01], [0.3, 1.75, 0.085], new MeshBasicMaterial({ color: "#0f2a22" }));
+  fridge.add(fridgeDoor);
+  fridge.position.set(SIDE_X - 0.42, 0, FRIDGE_Z);
+  fridge.rotation.y = -Math.PI / 2;
+  root.add(fridge);
+  blocks(SIDE_X - 0.85, SIDE_X, FRIDGE_Z - 0.45, FRIDGE_Z + 0.45);
 }
 function steelCap() {
   return solid("#c9d0d3", { roughness: 0.25, metalness: 1 });
@@ -268,7 +439,7 @@ function steelCap() {
 
 // ----- Lights -----
 // Sky and floor bounce, then one overhead light that casts the shadows.
-root.add(new HemisphereLight("#eef3f4", "#5b615f", 1.0));
+root.add(new HemisphereLight("#eef3f4", "#565c5a", 0.85));
 const overhead = new DirectionalLight("#fff8ee", 2.1);
 overhead.position.set(1.5, 12, 5.2);
 overhead.target.position.set(0, 0, WALL_Z + 5);
@@ -285,7 +456,7 @@ overhead.shadow.normalBias = 0.03;
 overhead.shadow.radius = 5;
 root.add(overhead, overhead.target);
 // A softer light from the other side, without shadows, so the front wall and the benches on it are lit too.
-const fill = new DirectionalLight("#eef3f4", 1.1);
+const fill = new DirectionalLight("#eef3f4", 0.9);
 fill.position.set(-2, 9, WALL_Z - 4);
 fill.target.position.set(0, 1, FRONT_Z);
 root.add(fill, fill.target);
@@ -313,6 +484,8 @@ type Station = {
   width: number;
   distance: number;
   glow: number;
+  // True for the games. They have no label over them, so they do not compete with the real content.
+  quiet?: boolean;
 };
 const stations: Station[] = [];
 
@@ -379,17 +552,55 @@ function station(id: string, label: string, centre: [number, number, number], si
 // Bench tops are black epoxy resin, as in a working lab. Frames are powder-coated steel.
 const wood = solid("#17191a", { roughness: 0.32 });
 const dark = solid("#121516", { roughness: 0.45 });
-const frame = solid("#8d9598", { roughness: 0.45, metalness: 0.6 });
-const steel = solid("#c9d0d3", { roughness: 0.22, metalness: 1 });
-const steelDark = solid("#8b9498", { roughness: 0.3, metalness: 1 });
+// Brushed metal: fine streaks along the surface, light and dark.
+const brushed = drawn(256, 256, (ctx) => {
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let streak = 0; streak < 700; streak++) {
+    const shade = Math.random() < 0.5 ? 0 : 255;
+    ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${Math.random() * 0.1})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 30 + Math.random() * 120, 1);
+  }
+});
+brushed.wrapS = brushed.wrapT = RepeatWrapping;
+const frame = solid("#8d9598", { roughness: 0.45, metalness: 0.6, map: brushed });
+const steel = solid("#c9d0d3", { roughness: 0.26, metalness: 1, map: brushed });
+const steelDark = solid("#8b9498", { roughness: 0.34, metalness: 1, map: brushed });
+// Wood with a grain: long wavy lines of a darker tone, and a few knots.
+function grained(base: string, dark: string, options: Record<string, unknown> = {}) {
+  const texture = drawn(512, 512, (ctx) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = dark;
+    for (let line = 0; line < 70; line++) {
+      const y = (line * 512) / 70 + Math.random() * 5;
+      ctx.globalAlpha = 0.12 + Math.random() * 0.3;
+      ctx.lineWidth = 0.6 + Math.random() * 1.8;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= 512; x += 32) ctx.lineTo(x, y + Math.sin(x / 70 + line) * 3.5);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 0.3;
+    for (let knot = 0; knot < 3; knot++) {
+      ctx.beginPath();
+      ctx.ellipse(80 + knot * 170, 110 + ((knot * 190) % 330), 15, 6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  });
+  return new MeshStandardMaterial({ map: texture, roughness: 0.5, metalness: 0, ...options });
+}
+const oak = grained("#c9a25d", "#7d5a26");
+const walnut = grained("#6b4226", "#2e1a0c");
 const corkBoard = new MeshStandardMaterial({ map: surface("#9c7850", 0.22, [3, 2]), roughness: 1 });
 const whiteboardFrame = solid("#c4c9cb", { roughness: 0.35, metalness: 0.8 });
 
 // --- Poster board: talks and posters ---
 {
-  const group = station("posters", "Talks & posters", [-5.6, 2.75, WALL_Z + 0.1], [2.7, 1.7, 0.2], 4.6);
-  box(group, [2.7, 1.7, 0.08], [-5.6, 2.75, WALL_Z + 0.04], solid("#b08a5c", { roughness: 0.7 }));
-  box(group, [2.54, 1.54, 0.04], [-5.6, 2.75, WALL_Z + 0.09], corkBoard);
+  const group = station("posters", "Talks & posters", [-5.6, 2.1, WALL_Z + 0.1], [2.7, 1.7, 0.2], 4.6);
+  box(group, [2.7, 1.7, 0.08], [-5.6, 2.1, WALL_Z + 0.04], solid("#b08a5c", { roughness: 0.7 }));
+  box(group, [2.54, 1.54, 0.04], [-5.6, 2.1, WALL_Z + 0.09], corkBoard);
   const tints = ["#3ddc97", "#4db8ff", "#ffb020"];
   // The three sheets pinned to the board in the room, chosen by title from the full list of talks and posters.
   const everything = [...presentationData.oral, ...presentationData.poster];
@@ -421,7 +632,7 @@ const whiteboardFrame = solid("#c4c9cb", { roughness: 0.35, metalness: 0.8 });
       for (let dot = 0; dot < 16; dot++) ctx.fillRect(34 + (dot % 4) * 34, 412 + Math.floor(dot / 4) * 34, 20, 20);
       textLines(ctx, 190, 404, 170, 10, "#8a938e");
     });
-    picture(group, [0.68, 1.18], [-6.4 + index * 0.8, 2.75, WALL_Z + 0.12], poster);
+    picture(group, [0.68, 1.18], [-6.4 + index * 0.8, 2.1, WALL_Z + 0.12], poster);
   });
 }
 
@@ -483,8 +694,8 @@ const whiteboardFrame = solid("#c4c9cb", { roughness: 0.35, metalness: 0.8 });
 
 // --- Whiteboard: how I build systems, the numbers, how I work and the toolbox ---
 {
-  const group = station("whiteboard", "How I build", [-2.5, 2.75, WALL_Z + 0.1], [2.5, 1.6, 0.2], 4.4);
-  box(group, [2.5, 1.6, 0.06], [-2.5, 2.75, WALL_Z + 0.03], whiteboardFrame);
+  const group = station("whiteboard", "How I build", [-2.5, 1.9, WALL_Z + 0.1], [2.5, 1.6, 0.2], 4.4);
+  box(group, [2.5, 1.6, 0.06], [-2.5, 1.9, WALL_Z + 0.03], whiteboardFrame);
   const sketch = drawn(768, 480, (ctx) => {
     ctx.fillStyle = "#eef1ed";
     ctx.fillRect(0, 0, 768, 480);
@@ -528,20 +739,100 @@ const whiteboardFrame = solid("#c4c9cb", { roughness: 0.35, metalness: 0.8 });
     ctx.bezierCurveTo(160, 400, 220, 450, 330, 425);
     ctx.stroke();
   });
-  const board = picture(group, [2.36, 1.46], [-2.5, 2.75, WALL_Z + 0.07], sketch);
+  const board = picture(group, [2.36, 1.46], [-2.5, 1.9, WALL_Z + 0.07], sketch);
   // A whiteboard is glossy.
   (board.material as MeshStandardMaterial).roughness = 0.3;
-  box(group, [1.2, 0.05, 0.1], [-2.5, 1.93, WALL_Z + 0.1], whiteboardFrame);
+  box(group, [1.2, 0.05, 0.1], [-2.5, 1.08, WALL_Z + 0.1], whiteboardFrame);
+}
+
+// ----- A keyboard and a mouse, shared by every computer in the building -----
+// Keyboard: an aluminium body tilted toward the typist, with rows of separate keycaps drawn on top.
+// `at` is the middle of the keyboard on the desk's surface.
+let keyTexture: CanvasTexture | null = null;
+function keyboardAt(parent: Group, at: [number, number, number]) {
+  const keyboard = new Group();
+  keyboard.position.set(at[0], at[1], at[2]);
+  keyboard.rotation.x = 0.07;
+  box(keyboard, [0.66, 0.022, 0.24], [0, 0.016, 0], solid("#2b3033", { roughness: 0.35, metalness: 0.7 }));
+  keyTexture ??= drawn(660, 240, (ctx) => {
+    ctx.fillStyle = "#1c2023";
+    ctx.fillRect(0, 0, 660, 240);
+    // Five rows. Each list is the width of every key in that row, in key units.
+    const rows = [
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2],
+      [1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5],
+      [1.8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.2],
+      [2.3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.7],
+      [1.3, 1.3, 1.3, 6.2, 1.3, 1.3, 1.3, 1.3],
+    ];
+    const unit = 42;
+    rows.forEach((row, rowIndex) => {
+      let x = 16;
+      for (const width of row) {
+        const w = width * unit - 5;
+        ctx.fillStyle = "#3a4044";
+        ctx.beginPath();
+        ctx.roundRect(x, 14 + rowIndex * 43, w, 38, 6);
+        ctx.fill();
+        // A lighter top face, so each cap reads as raised.
+        ctx.fillStyle = "#4a5156";
+        ctx.beginPath();
+        ctx.roundRect(x + 3, 16 + rowIndex * 43, w - 6, 30, 5);
+        ctx.fill();
+        x += width * unit;
+      }
+    });
+  });
+  const top = picture(keyboard, [0.64, 0.23], [0, 0.0285, 0], keyTexture);
+  top.rotation.x = -Math.PI / 2;
+  (top.material as MeshStandardMaterial).roughness = 0.6;
+  parent.add(keyboard);
+}
+// Mouse: a rounded body on a mat, with a split for the two buttons and a scroll wheel.
+// `at` is the middle of the mat on the desk's surface.
+function mouseAt(parent: Group, at: [number, number, number]) {
+  box(parent, [0.3, 0.006, 0.26], [at[0], at[1] + 0.003, at[2]], solid("#15181a", { roughness: 1 }));
+  const mouse = new Group();
+  mouse.position.set(at[0], at[1] + 0.006, at[2] + 0.01);
+  const shell = new Mesh(new SphereGeometry(1, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2), solid("#2b3033", { roughness: 0.3, metalness: 0.2 }));
+  shell.scale.set(0.05, 0.036, 0.085);
+  mouse.add(shell);
+  box(mouse, [0.003, 0.004, 0.07], [0, 0.03, -0.045], solid("#0c0e0f")).rotation.x = 0.42;
+  const wheel = tube(mouse, 0.011, 0.012, [0, 0.031, -0.04], solid("#7d888d", { roughness: 0.4, metalness: 0.6 }), "x");
+  wheel.userData.noShadow = true;
+  parent.add(mouse);
 }
 
 // --- Desk and computer: software and data engineering work ---
+// How much higher the seats the scientist uses are than a plain 0.5 m chair.
+const SEAT_LIFT = 0.08;
+// The task chairs at the two computers are higher again: the desks they stand at are tall.
+const DESK_SEAT_LIFT = 0.17;
+// A task chair on a five-star base, its back to the room.
+function taskChair(parent: Group, x: number, z: number) {
+  const fabric = solid("#2b3238", { roughness: 0.95 });
+  const chair = new Group();
+  chair.position.set(x, 0, z);
+  chair.rotation.y = Math.PI;
+  box(chair, [0.48, 0.08, 0.46], [0, 0.5 + DESK_SEAT_LIFT, 0], fabric);
+  box(chair, [0.44, 0.5, 0.06], [0, 0.88 + DESK_SEAT_LIFT, -0.22], fabric);
+  box(chair, [0.05, 0.3, 0.03], [0, 0.6 + DESK_SEAT_LIFT, -0.25], dark);
+  tube(chair, 0.03, 0.36 + DESK_SEAT_LIFT, [0, 0.28 + DESK_SEAT_LIFT / 2, 0], frame);
+  for (let spoke = 0; spoke < 5; spoke++) {
+    const angle = (spoke / 5) * Math.PI * 2;
+    const arm = box(chair, [0.3, 0.035, 0.045], [Math.cos(angle) * 0.15, 0.09, Math.sin(angle) * 0.15], dark);
+    arm.rotation.y = -angle;
+    tube(chair, 0.035, 0.03, [Math.cos(angle) * 0.3, 0.035, Math.sin(angle) * 0.3], dark, "x");
+  }
+  parent.add(chair);
+}
 const CHAIR_X = 0.55;
 const CHAIR_Z = WALL_Z + 2.58;
 let screenTexture: CanvasTexture | null = null;
 let screenCtx: CanvasRenderingContext2D | null = null;
 {
   const group = station("computer", "Software & data work", [0.7, 1.15, WALL_Z + 1.3], [3.3, 2.3, 1.5], 5.2);
-  box(group, [3.2, 0.1, 1.3], [0.7, 1.0, WALL_Z + 1.3], wood);
+  box(group, [3.2, 0.1, 1.3], [0.7, 1.0, WALL_Z + 1.3], walnut);
   const cabinet = solid("#dfe3e1", { roughness: 0.55 });
   for (const x of [-0.6, 2.0]) {
     box(group, [0.55, 0.92, 1.15], [x, 0.49, WALL_Z + 1.3], cabinet);
@@ -552,23 +843,7 @@ let screenCtx: CanvasRenderingContext2D | null = null;
     }
   }
   // A task chair, pushed back from the desk.
-  {
-    const fabric = solid("#2b3238", { roughness: 0.95 });
-    const chair = new Group();
-    chair.position.set(CHAIR_X, 0, CHAIR_Z);
-    chair.rotation.y = Math.PI;
-    box(chair, [0.48, 0.08, 0.46], [0, 0.5, 0], fabric);
-    box(chair, [0.44, 0.5, 0.06], [0, 0.88, -0.22], fabric);
-    box(chair, [0.05, 0.3, 0.03], [0, 0.6, -0.25], dark);
-    tube(chair, 0.03, 0.36, [0, 0.28, 0], frame);
-    for (let spoke = 0; spoke < 5; spoke++) {
-      const angle = (spoke / 5) * Math.PI * 2;
-      const arm = box(chair, [0.3, 0.035, 0.045], [Math.cos(angle) * 0.15, 0.09, Math.sin(angle) * 0.15], dark);
-      arm.rotation.y = -angle;
-      tube(chair, 0.035, 0.03, [Math.cos(angle) * 0.3, 0.035, Math.sin(angle) * 0.3], dark, "x");
-    }
-    group.add(chair);
-  }
+  taskChair(group, CHAIR_X, CHAIR_Z);
   // Two monitors, angled slightly toward the chair.
   const canvas = document.createElement("canvas");
   canvas.width = 640;
@@ -587,6 +862,9 @@ let screenCtx: CanvasRenderingContext2D | null = null;
       if (row % 4 === 1) ctx.fillRect(indent + 120 + ((row * 97) % 260), 22 + row * 19, 70, 8);
     }
   });
+  // The code scrolls slowly up the left monitor.
+  code.wrapT = RepeatWrapping;
+  codeTexture = code;
   [
     [-0.12, 0.16, code],
     [1.52, -0.16, screenTexture],
@@ -600,62 +878,11 @@ let screenCtx: CanvasRenderingContext2D | null = null;
     box(monitor, [0.5, 0.03, 0.26], [0, 0.015, 0], dark);
     group.add(monitor);
   });
-  // Keyboard: an aluminium body tilted toward the typist, with rows of separate keycaps drawn on top.
-  {
-    const keyboard = new Group();
-    keyboard.position.set(0.62, 1.05, WALL_Z + 1.62);
-    keyboard.rotation.x = 0.07;
-    box(keyboard, [0.66, 0.022, 0.24], [0, 0.016, 0], solid("#2b3033", { roughness: 0.35, metalness: 0.7 }));
-    const keys = drawn(660, 240, (ctx) => {
-      ctx.fillStyle = "#1c2023";
-      ctx.fillRect(0, 0, 660, 240);
-      // Five rows. Each list is the width of every key in that row, in key units.
-      const rows = [
-        [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2],
-        [1.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5],
-        [1.8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.2],
-        [2.3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.7],
-        [1.3, 1.3, 1.3, 6.2, 1.3, 1.3, 1.3, 1.3],
-      ];
-      const unit = 42;
-      rows.forEach((row, rowIndex) => {
-        let x = 16;
-        for (const width of row) {
-          const w = width * unit - 5;
-          ctx.fillStyle = "#3a4044";
-          ctx.beginPath();
-          ctx.roundRect(x, 14 + rowIndex * 43, w, 38, 6);
-          ctx.fill();
-          // A lighter top face, so each cap reads as raised.
-          ctx.fillStyle = "#4a5156";
-          ctx.beginPath();
-          ctx.roundRect(x + 3, 16 + rowIndex * 43, w - 6, 30, 5);
-          ctx.fill();
-          x += width * unit;
-        }
-      });
-    });
-    const top = picture(keyboard, [0.64, 0.23], [0, 0.0285, 0], keys);
-    top.rotation.x = -Math.PI / 2;
-    (top.material as MeshStandardMaterial).roughness = 0.6;
-    group.add(keyboard);
-  }
-  // Mouse: a rounded body on a mat, with a split for the two buttons and a scroll wheel.
-  {
-    box(group, [0.34, 0.006, 0.28], [1.32, 1.053, WALL_Z + 1.62], solid("#15181a", { roughness: 1 }));
-    const mouse = new Group();
-    mouse.position.set(1.32, 1.056, WALL_Z + 1.63);
-    const shell = new Mesh(new SphereGeometry(1, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2), solid("#2b3033", { roughness: 0.3, metalness: 0.2 }));
-    shell.scale.set(0.05, 0.036, 0.085);
-    mouse.add(shell);
-    box(mouse, [0.003, 0.004, 0.07], [0, 0.03, -0.045], solid("#0c0e0f")).rotation.x = 0.42;
-    const wheel = tube(mouse, 0.011, 0.012, [0, 0.031, -0.04], solid("#7d888d", { roughness: 0.4, metalness: 0.6 }), "x");
-    wheel.userData.noShadow = true;
-    group.add(mouse);
-  }
-  // A small tower on the desk with a power light.
-    box(group, [0.3, 0.42, 0.42], [2.05, 1.26, WALL_Z + 1.05], dark);
-  box(group, [0.03, 0.03, 0.01], [2.05, 1.4, WALL_Z + 1.262], new MeshBasicMaterial({ color: ACCENT }));
+  keyboardAt(group, [0.62, 1.05, WALL_Z + 1.62]);
+  mouseAt(group, [1.32, 1.05, WALL_Z + 1.62]);
+  // The tower stands on the floor under the desk, beside the right-hand drawers, clear of the monitors.
+  box(group, [0.22, 0.46, 0.46], [1.52, 0.23, WALL_Z + 1.2], dark);
+  box(group, [0.03, 0.03, 0.01], [1.52, 0.38, WALL_Z + 1.432], new MeshBasicMaterial({ color: ACCENT }));
 }
 
 // The right-hand monitor shows a pipeline run: a row of tasks that complete one after another.
@@ -687,7 +914,7 @@ drawScreen(0);
 
 // --- Award plaques on the wall ---
 {
-  const group = station("awards", "Awards", [0.7, 4.0, WALL_Z + 0.1], [2.5, 0.85, 0.2], 4.2);
+  const group = station("awards", "Awards", [0.7, 2.05, WALL_Z + 0.1], [2.5, 0.85, 0.2], 4.2);
   // The three plaques on the wall in the room, chosen by name. The full list opens when the wall is used.
   const wallAwards = ["UCF Order of the Pegasus", "AVS NSTD Graduate Student", "Resolv Cluster International Research Fellowship"].map((name) =>
     grantsAndAwards.find((award) => award.name === name)
@@ -696,8 +923,8 @@ drawScreen(0);
   tints.forEach((tint, index) => {
     const x = -0.1 + index * 0.8;
     // A plaque: a walnut board with a bevelled edge, and an engraved brass plate screwed to it.
-    box(group, [0.68, 0.82, 0.05], [x, 4.0, WALL_Z + 0.03], solid("#3d2413", { roughness: 0.45 }));
-    box(group, [0.62, 0.76, 0.02], [x, 4.0, WALL_Z + 0.06], solid("#5c391f", { roughness: 0.4 }));
+    box(group, [0.68, 0.82, 0.05], [x, 2.05, WALL_Z + 0.03], solid("#3d2413", { roughness: 0.45 }));
+    box(group, [0.62, 0.76, 0.02], [x, 2.05, WALL_Z + 0.06], solid("#5c391f", { roughness: 0.4 }));
     const certificate = drawn(256, 320, (ctx) => {
       const brass = ctx.createLinearGradient(0, 0, 256, 320);
       brass.addColorStop(0, "#e9cf86");
@@ -741,7 +968,7 @@ drawScreen(0);
         ctx.fillRect(sx - 5, sy - 1, 10, 2);
       }
     });
-    const plate = picture(group, [0.5, 0.64], [x, 4.0, WALL_Z + 0.072], certificate);
+    const plate = picture(group, [0.5, 0.64], [x, 2.05, WALL_Z + 0.072], certificate);
     // Polished metal, so it catches the room's light.
     (plate.material as MeshStandardMaterial).metalness = 0.75;
     (plate.material as MeshStandardMaterial).roughness = 0.32;
@@ -912,7 +1139,7 @@ const THRESHOLD = new Vector3(DOOR_X, 0, WALL_Z + 0.9);
 
 const HEAD_HEIGHT = 1.62;
 const WAIST = 0.92;
-const coatCloth = solid("#e9ece8", { roughness: 0.85 });
+const labCoat = solid("#e9ece8", { roughness: 0.85 });
 const trouserCloth = solid("#262d33", { roughness: 0.9 });
 const shoeLeather = solid("#15181a", { roughness: 0.5 });
 const shirtCloth = solid("#3f5566", { roughness: 0.9 });
@@ -920,8 +1147,11 @@ const shirtCloth = solid("#3f5566", { roughness: 0.9 });
 // A scientist in a lab coat and glasses, 1.75 tall with ordinary adult proportions, facing +z.
 // Legs and arms hang from groups at the hip and shoulder so they swing from the joint, and the head
 // is its own group so it can tilt to look at things.
-function person(skin: string, hair: string, tintColour: string, carrying: boolean) {
+// casual: a colour for an ordinary top. Given one, the figure wears that with trousers and no lab
+// coat or safety glasses: a student, not a scientist.
+function person(skin: string, hair: string, tintColour: string, carrying: boolean, casual?: string) {
   const group = new Group();
+  const coatCloth = casual ? solid(casual, { roughness: 0.9 }) : labCoat;
   const skinTone = solid(skin, { roughness: 0.65 });
 
   // Legs bend at the hip and the knee, so the figure can walk and sit.
@@ -937,7 +1167,7 @@ function person(skin: string, hair: string, tintColour: string, carrying: boolea
     const panel = new Mesh(new CylinderGeometry(0.112, 0.128, 0.46, 20), coatCloth);
     panel.scale.set(1, 1, 0.9);
     panel.position.set(Math.sign(x) * 0.012, -0.17, 0);
-    hip.add(panel);
+    if (!casual) hip.add(panel);
     const knee = new Group();
     knee.position.y = -0.42;
     const shin = new Mesh(new CapsuleGeometry(0.056, 0.3, 6, 16), trouserCloth);
@@ -947,6 +1177,11 @@ function person(skin: string, hair: string, tintColour: string, carrying: boolea
     shoe.rotation.x = Math.PI / 2;
     shoe.position.set(0, -0.42, 0.05);
     knee.add(shoe);
+    // A sole under the shoe, and the trouser hem over its top.
+    box(knee, [0.1, 0.02, 0.25], [0, -0.465, 0.05], solid("#0a0b0c", { roughness: 0.9 }));
+    const hem = new Mesh(new CylinderGeometry(0.062, 0.066, 0.05, 16), trouserCloth);
+    hem.position.y = -0.37;
+    knee.add(hem);
     hip.add(knee);
     knees.push(knee);
     group.add(hip);
@@ -957,7 +1192,7 @@ function person(skin: string, hair: string, tintColour: string, carrying: boolea
   const band = new Mesh(new CylinderGeometry(0.172, 0.2, 0.2, 28), coatCloth);
   band.scale.z = 0.66;
   band.position.y = 0.86;
-  group.add(band);
+  if (!casual) group.add(band);
 
   // Everything above the waist turns about the hips, so the figure can bend forward.
   const upper = new Group();
@@ -968,8 +1203,10 @@ function person(skin: string, hair: string, tintColour: string, carrying: boolea
   chest.position.y = 1.17 - WAIST;
   upper.add(chest);
   // Shirt and the line where the coat closes.
-  box(upper, [0.09, 0.16, 0.01], [0, 1.37 - WAIST, 0.106], shirtCloth);
-  box(upper, [0.006, 0.5, 0.006], [0, 1.1 - WAIST, 0.118], solid("#aeb4b0"));
+  if (!casual) {
+    box(upper, [0.09, 0.16, 0.01], [0, 1.37 - WAIST, 0.106], shirtCloth);
+    box(upper, [0.006, 0.5, 0.006], [0, 1.1 - WAIST, 0.118], solid("#aeb4b0"));
+  }
   const neck = new Mesh(new CylinderGeometry(0.045, 0.05, 0.1, 16), skinTone);
   neck.position.y = 1.49 - WAIST;
   upper.add(neck);
@@ -987,10 +1224,24 @@ function person(skin: string, hair: string, tintColour: string, carrying: boolea
     const fore = new Mesh(new CapsuleGeometry(0.042, 0.2, 6, 12), coatCloth);
     fore.position.y = -0.13;
     elbow.add(fore);
-    const hand = new Mesh(new SphereGeometry(0.043, 14, 10), skinTone);
-    hand.scale.set(0.8, 1.15, 1);
+    // A cuff, then the hand: a flat palm, four fingers and a thumb on the inside.
+    const cuff = new Mesh(new CylinderGeometry(0.044, 0.046, 0.03, 14), coatCloth);
+    cuff.position.y = -0.245;
+    elbow.add(cuff);
+    const hand = new Mesh(new SphereGeometry(0.04, 14, 10), skinTone);
+    hand.scale.set(0.5, 1.05, 0.95);
     hand.position.y = -0.29;
     elbow.add(hand);
+    for (let finger = 0; finger < 4; finger++) {
+      const digit = new Mesh(new CapsuleGeometry(0.0085, 0.038 - Math.abs(finger - 1.5) * 0.006, 4, 8), skinTone);
+      digit.position.set(0, -0.345, -0.027 + finger * 0.018);
+      digit.rotation.x = -0.18;
+      elbow.add(digit);
+    }
+    const thumb = new Mesh(new CapsuleGeometry(0.0095, 0.028, 4, 8), skinTone);
+    thumb.position.set(-side * 0.012, -0.305, 0.045);
+    thumb.rotation.x = 0.75;
+    elbow.add(thumb);
     shoulder.add(elbow);
     elbows.push(elbow);
     // Holding a sign: upper arms forward, forearms level. Otherwise the arms hang with a slight bend.
@@ -1016,12 +1267,67 @@ function person(skin: string, hair: string, tintColour: string, carrying: boolea
     ear.position.set(x, 0, 0);
     head.add(ear);
   }
+  // The face: eyes with brows, a nose and a mouth.
+  const faceDark = new MeshBasicMaterial({ color: "#1a1513" });
+  for (const x of [-0.04, 0.04]) {
+    const white = new Mesh(new SphereGeometry(0.0155, 12, 10), solid("#f4f1ea", { roughness: 0.3 }));
+    white.scale.set(1.15, 0.8, 0.5);
+    white.position.set(x, 0.02, 0.097);
+    head.add(white);
+    const pupil = new Mesh(new SphereGeometry(0.0075, 10, 8), faceDark);
+    pupil.position.set(x, 0.02, 0.105);
+    head.add(pupil);
+    const brow = box(head, [0.04, 0.007, 0.008], [x, 0.047, 0.1], solid(hair, { roughness: 1 }));
+    brow.rotation.z = -Math.sign(x) * 0.12;
+  }
+  const nose = new Mesh(new SphereGeometry(0.016, 12, 10), skinTone);
+  nose.scale.set(0.8, 1.25, 1);
+  nose.position.set(0, -0.012, 0.108);
+  head.add(nose);
+  box(head, [0.042, 0.006, 0.006], [0, -0.056, 0.098], new MeshBasicMaterial({ color: "#7a3b33" }));
+  // Hair down the back of the head, and a collar at the neck.
+  const back = new Mesh(new SphereGeometry(0.116, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.72), solid(hair, { roughness: 1 }));
+  back.scale.set(0.9, 1.08, 1);
+  back.rotation.x = -0.9;
+  back.position.set(0, 0.004, -0.016);
+  head.add(back);
+  const collar = new Mesh(new TorusGeometry(0.056, 0.014, 8, 20), coatCloth);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 1.455 - WAIST;
+  upper.add(collar);
   // Safety glasses: a thin frame and two lightly tinted lenses.
-  box(head, [0.2, 0.012, 0.012], [0, 0.04, 0.1], new MeshBasicMaterial({ color: "#1a2220" }));
-  for (const x of [-0.045, 0.045]) {
-    box(head, [0.07, 0.042, 0.008], [x, 0.02, 0.104], new MeshStandardMaterial({ color: tintColour, transparent: true, opacity: 0.55, roughness: 0.1 }));
+  if (!casual) {
+    box(head, [0.2, 0.012, 0.012], [0, 0.04, 0.1], new MeshBasicMaterial({ color: "#1a2220" }));
+    for (const x of [-0.045, 0.045]) {
+      box(head, [0.07, 0.042, 0.008], [x, 0.02, 0.104], new MeshStandardMaterial({ color: tintColour, transparent: true, opacity: 0.55, roughness: 0.1 }));
+    }
   }
   return { group, legs, knees, arms, elbows, upper, head };
+}
+
+// Every seated student, so the frame loop can move them: looking up, writing, raising a hand.
+const students: { head: Group; arms: Group[]; elbows: Group[]; upper: Group; reach: [number, number]; turn: number }[] = [];
+// A student sitting down: a smaller figure in ordinary clothes, thighs level, hands resting forward.
+// seatTop is the height of the seat they are on. They face +z unless turned.
+// reach is the shoulder and elbow angles that rest the hands on top of the desk in front of them. The
+// default suits the classroom desks, with the upper arms nearly down and the forearms level.
+function seatedStudent(parent: Group, at: [number, number], facing: number, seatTop: number, top: string, skin: string, hair: string, reach: [number, number] = [-0.56, -1.42]) {
+  const student = person(skin, hair, "#000000", false, top);
+  const SIZE = 0.9;
+  student.group.scale.setScalar(SIZE);
+  student.group.position.set(at[0], seatTop + 0.066 - 0.88 * SIZE, at[1]);
+  student.group.rotation.y = facing;
+  student.upper.rotation.x = 0.12;
+  for (const index of [0, 1]) {
+    student.legs[index].rotation.x = -1.5;
+    student.knees[index].rotation.x = 1.5;
+    student.arms[index].rotation.x = reach[0];
+    student.elbows[index].rotation.x = reach[1];
+  }
+  student.head.rotation.x = 0.18;
+  parent.add(student.group);
+  students.push({ ...student, reach, turn: students.length });
+  return student;
 }
 
 function visitor(id: string, name: string, glyph: string, stand: [number, number], skin: string, hair: string, tintColour: string, delay: number) {
@@ -1198,9 +1504,16 @@ benchBlocks.push(["computer", CHAIR_X - 0.26, CHAIR_X + 0.26, CHAIR_Z - 0.25, CH
 // At the microscope they stand at its monitor, a little to one side so the image stays in view.
 VIEWING_SPOTS.stm = [STM_SCREEN[0] + 0.42, WALL_Z + 2.95];
 VIEWING_SPOTS.papers = [-5.55, WALL_Z + 2.12];
-const ACTIONS: Record<string, { kind: "sit" | "peer" | "pick" | "call"; seconds: number }> = {
+// faceRoom: they do it facing into the room, with the wall behind them, as at the podium.
+const ACTIONS: Record<string, { kind: "sit" | "peer" | "pick" | "call" | "open"; seconds: number; faceRoom?: boolean }> = {
+  fridge: { kind: "open", seconds: 1.3 },
+  shelf: { kind: "open", seconds: 1.4 },
+  tutoring: { kind: "sit", seconds: 0.9 },
+  teaching: { kind: "pick", seconds: 1.8, faceRoom: true },
   phone: { kind: "call", seconds: 0.9 },
+  "phone-lab": { kind: "call", seconds: 0.9 },
   computer: { kind: "sit", seconds: 0.9 },
+  research: { kind: "sit", seconds: 0.9 },
   papers: { kind: "pick", seconds: 1.8 },
 };
 // --- Atomic force microscope: the things done for fun ---
@@ -1244,7 +1557,10 @@ const ACTIONS: Record<string, { kind: "sit" | "peer" | "pick" | "call"; seconds:
   tube(group, 0.03, 0.5, [AFM_X + 0.55, 1.3, WALL_Z + 0.6], dark);
   box(group, [0.86, 0.6, 0.05], [AFM_X + 0.55, 1.72, WALL_Z + 0.62], dark);
   picture(group, [0.8, 0.53], [AFM_X + 0.55, 1.72, WALL_Z + 0.65], image, true);
-  box(group, [0.5, 0.03, 0.2], [AFM_X + 0.55, 1.065, WALL_Z + 1.15], dark);
+  // The line the tip is scanning, moving down the picture.
+  afmLine = box(group, [0.8, 0.008, 0.002], [AFM_X + 0.55, 1.72, WALL_Z + 0.654], new MeshBasicMaterial({ color: "#eaf6ff", transparent: true, opacity: 0.85 }));
+  keyboardAt(group, [AFM_X + 0.45, 1.05, WALL_Z + 1.17]);
+  mouseAt(group, [AFM_X + 0.96, 1.05, WALL_Z + 1.17]);
   benchBlocks.push(["afm", AFM_X - 1.15, AFM_X + 1.15, WALL_Z, WALL_Z + 1.45]);
   VIEWING_SPOTS.afm = [AFM_X + 0.1, WALL_Z + 2.1];
 }
@@ -1303,7 +1619,7 @@ let pendulumArm: Group | null = null;
 
 // --- Wall phone: contact ---
 // A phone on the wall to the right of the computer. The scientist lifts the handset to make contact.
-let wallHandset: Mesh | null = null;
+const wallHandsets: Record<string, Group> = {};
 const handsetShape = () => {
   const handset = new Group();
   const plastic = solid("#1c2023", { roughness: 0.4 });
@@ -1312,10 +1628,10 @@ const handsetShape = () => {
   box(handset, [0.085, 0.085, 0.075], [0, -0.125, 0.012], plastic);
   return handset;
 };
-{
-  const X = 90;
-  const group = station("phone", "Contact", [X, 1.55, WALL_Z + 0.12], [0.9, 1.1, 0.3], 3.6);
-  VIEWING_SPOTS.phone = [X - 0.15, WALL_Z + 1.15];
+// There is one in the office and one in the lab. Each is built here against the back wall and placed in its room below.
+function wallPhone(id: string, X: number) {
+  const group = station(id, "Contact", [X, 1.55, WALL_Z + 0.12], [0.9, 1.1, 0.3], 3.6);
+  VIEWING_SPOTS[id] = [X - 0.15, WALL_Z + 1.15];
   box(group, [0.34, 0.5, 0.07], [X, 1.55, WALL_Z + 0.035], solid("#e3e6e4", { roughness: 0.4 }));
   // Keypad and a small lit display.
   picture(group, [0.2, 0.24], [X + 0.03, 1.47, WALL_Z + 0.072], drawn(160, 192, (ctx) => {
@@ -1333,7 +1649,7 @@ const handsetShape = () => {
   const onCradle = handsetShape();
   onCradle.position.set(X - 0.12, 1.55, WALL_Z + 0.1);
   group.add(onCradle);
-  wallHandset = onCradle as unknown as Mesh;
+  wallHandsets[id] = onCradle;
   for (let loop = 0; loop < 6; loop++) {
     const coil = new Mesh(new TorusGeometry(0.022, 0.006, 6, 14), solid("#1c2023", { roughness: 0.6 }));
     coil.position.set(X - 0.12 + Math.sin(loop * 0.9) * 0.012, 1.34 - loop * 0.04, WALL_Z + 0.09);
@@ -1351,6 +1667,8 @@ const handsetShape = () => {
     ctx.fillText("SAY HELLO", 125, 37);
   }), true);
 }
+wallPhone("phone", 90);
+wallPhone("phone-lab", 92);
 
 // --- Lanyard rack: certifications as ID badges ---
 // A rail of hooks on the wall. Each certification held is a badge on a lanyard. Each one still being
@@ -1419,15 +1737,376 @@ const handsetShape = () => {
     .catch(() => hang([], 6));
 }
 
+// --- Exit doors for the office and the classroom ---
+// Every room has its own way out. These are the same door as the lab's, built against the back wall
+// and placed in their rooms below. Each swings open when it is used.
+const moreDoors: { id: string; leaf: Group; clock: number }[] = [];
+function exitDoor(id: string, X: number) {
+  const group = station(id, "Exit", [X, 1.6, WALL_Z + 0.1], [1.5, 3.2, 0.25], 5.6);
+  box(group, [1.4, 2.9, 0.06], [X, 1.45, WALL_Z + 0.03], solid("#d5d9d7", { roughness: 0.5 }));
+  picture(group, [1.2, 2.75], [X, 1.4, WALL_Z + 0.065], drawn(64, 128, (ctx) => {
+    const light = ctx.createLinearGradient(0, 0, 0, 128);
+    light.addColorStop(0, "#fff6dc");
+    light.addColorStop(1, "#c9b98f");
+    ctx.fillStyle = light;
+    ctx.fillRect(0, 0, 64, 128);
+  }), true);
+  const leaf = new Group();
+  leaf.position.set(X + 0.6, 0, WALL_Z + 0.11);
+  box(leaf, [1.2, 2.75, 0.06], [-0.6, 1.4, 0], solid("#55646b", { roughness: 0.55 }));
+  box(leaf, [0.34, 0.7, 0.02], [-0.6, 2.05, 0.035], solid("#1b2a2e", { roughness: 0.08, metalness: 0.4 }));
+  tube(leaf, 0.045, 0.12, [-1.05, 1.3, 0.06], steel, "z");
+  group.add(leaf);
+  picture(group, [0.9, 0.25], [X, 3.08, WALL_Z + 0.08], drawn(256, 72, (ctx) => {
+    ctx.fillStyle = "#0d2219";
+    ctx.fillRect(0, 0, 256, 72);
+    ctx.fillStyle = "#3ddc97";
+    ctx.font = "600 38px 'Geist Mono', ui-monospace, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("EXIT", 128, 38);
+  }), true);
+  VIEWING_SPOTS[id] = [X - 0.1, WALL_Z + 1.9];
+  moreDoors.push({ id, leaf, clock: 0 });
+}
+exitDoor("door-office", 150);
+exitDoor("door-class", 160);
+
+// --- Research workstation: the computer in the lab ---
+// A standing bench with a workstation tower and a wide monitor showing a simulation running.
+let simTexture: CanvasTexture | null = null;
+let simCtx: CanvasRenderingContext2D | null = null;
+{
+  const X = 100;
+  const group = station("research", "Research", [X, 1.2, WALL_Z + 0.7], [2.4, 2.2, 1.2], 4.6);
+  box(group, [2.3, 0.1, 1.0], [X, 1.08, WALL_Z + 0.6], wood);
+  for (const x of [-1.05, 1.05]) for (const z of [0.2, 1.0]) box(group, [0.07, 1.03, 0.07], [X + x, 0.515, WALL_Z + z], frame);
+  box(group, [2.1, 0.05, 0.8], [X, 0.35, WALL_Z + 0.6], solid("#d9dddb", { roughness: 0.6 }));
+  // A workstation tower with its lights, and a stack of drives.
+  box(group, [0.34, 0.6, 0.6], [X + 0.85, 1.43, WALL_Z + 0.5], dark);
+  for (let light = 0; light < 3; light++) box(group, [0.03, 0.03, 0.01], [X + 0.75 + light * 0.08, 1.62, WALL_Z + 0.805], new MeshBasicMaterial({ color: light === 1 ? "#4db8ff" : ACCENT }));
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 360;
+  simCtx = canvas.getContext("2d");
+  simTexture = new CanvasTexture(canvas);
+  simTexture.colorSpace = SRGBColorSpace;
+  box(group, [1.45, 0.86, 0.06], [X - 0.25, 1.75, WALL_Z + 0.42], dark);
+  picture(group, [1.37, 0.78], [X - 0.25, 1.75, WALL_Z + 0.455], simTexture, true);
+  box(group, [0.1, 0.25, 0.06], [X - 0.25, 1.25, WALL_Z + 0.4], dark);
+  box(group, [0.45, 0.03, 0.24], [X - 0.25, 1.145, WALL_Z + 0.42], dark);
+  keyboardAt(group, [X - 0.25, 1.13, WALL_Z + 0.88]);
+  mouseAt(group, [X + 0.32, 1.13, WALL_Z + 0.88]);
+  benchBlocks.push(["research", X - 1.2, X + 1.2, WALL_Z, WALL_Z + 1.15]);
+  // A chair at the screen. The scientist sits in it, stepping in from the side as at the office desk.
+  const SEAT_Z = WALL_Z + 1.73;
+  taskChair(group, X - 0.25, SEAT_Z);
+  benchBlocks.push(["research", X - 0.51, X + 0.01, SEAT_Z - 0.25, SEAT_Z + 0.3]);
+  VIEWING_SPOTS.research = [X - 0.25, SEAT_Z - SIT_BACK];
+  APPROACH.research = [X - 0.87, SEAT_Z - SIT_BACK];
+}
+// The workstation's screen: a lattice of atoms relaxing, with an energy trace falling as it converges.
+function drawSim(elapsed: number) {
+  if (!simCtx || !simTexture) return;
+  const ctx = simCtx;
+  ctx.fillStyle = "#06101a";
+  ctx.fillRect(0, 0, 640, 360);
+  for (let row = 0; row < 7; row++) {
+    for (let col = 0; col < 9; col++) {
+      const wobble = Math.sin(elapsed * 2 + row * 0.9 + col * 0.6) * 3;
+      const x = 34 + col * 38 + (row % 2) * 19 + wobble;
+      const y = 40 + row * 33 + Math.cos(elapsed * 2 + col) * 2;
+      ctx.fillStyle = (row + col) % 3 === 0 ? "#ffd27a" : "#4db8ff";
+      ctx.beginPath();
+      ctx.arc(x, y, (row + col) % 3 === 0 ? 9 : 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // The energy of each step, settling toward its final value.
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+  ctx.strokeRect(400, 40, 216, 150);
+  ctx.strokeStyle = "#3ddc97";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  const steps = 1 + Math.floor((elapsed * 4) % 44);
+  for (let step = 0; step <= steps; step++) {
+    const x = 404 + step * 4.8;
+    const y = 180 - 130 * (1 - Math.exp(-step / 9)) + Math.sin(step * 1.7) * 4 * Math.exp(-step / 12);
+    if (step === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "#8fa39a";
+  ctx.font = "500 15px 'Geist Mono', ui-monospace, Menlo, monospace";
+  ctx.fillText("energy per step", 402, 214);
+  ctx.fillText(`ionic step ${steps} / 44`, 402, 240);
+  ctx.fillStyle = "#3ddc97";
+  ctx.fillText("job running on the cluster", 402, 266);
+  simTexture.needsUpdate = true;
+}
+drawSim(0);
+
+// --- Server rack: infrastructure ---
+// --- A filing cabinet in the office: photos ---
+{
+  const X = 180;
+  const group = station("photos", "Photos", [X, 0.7, WALL_Z + 0.33], [0.65, 1.45, 0.7], 4.2);
+  const metal = solid("#8f989c", { roughness: 0.45, metalness: 0.6 });
+  box(group, [0.55, 1.36, 0.62], [X, 0.68, WALL_Z + 0.31], metal);
+  // Four drawers. The top one slides out while the cabinet is in use.
+  for (let drawer = 0; drawer < 4; drawer++) {
+    const front = new Group();
+    front.position.set(X, 0.19 + drawer * 0.33, WALL_Z + 0.625);
+    box(front, [0.5, 0.3, 0.02], [0, 0, 0], solid("#a4adb1", { roughness: 0.4, metalness: 0.6 }));
+    box(front, [0.2, 0.025, 0.03], [0, 0.02, 0.022], frame);
+    box(front, [0.14, 0.06, 0.004], [0, 0.1, 0.012], solid("#f3f0e2", { roughness: 0.8 }));
+    if (drawer === 3) {
+      // The drawer's body, and the tops of the folders standing in it.
+      box(front, [0.46, 0.24, 0.5], [0, -0.02, -0.26], solid("#7d868a", { roughness: 0.5, metalness: 0.5 }));
+      for (let folder = 0; folder < 6; folder++) box(front, [0.4, 0.05, 0.012], [0, 0.125, -0.07 - folder * 0.07], solid("#d9bf7f", { roughness: 0.9 }));
+      cabinetDrawer = front;
+    }
+    group.add(front);
+  }
+  benchBlocks.push(["photos", X - 0.32, X + 0.32, WALL_Z, WALL_Z + 0.66]);
+  // They stand to one side of it, away from the rack, so the open drawer can be seen.
+  VIEWING_SPOTS.photos = [X + 0.6, WALL_Z + 1.35];
+}
+{
+  const X = 110;
+  const group = station("rack", "Infrastructure", [X, 1.15, WALL_Z + 0.55], [1.5, 2.3, 1.1], 4.6);
+  box(group, [1.3, 2.2, 1.0], [X, 1.1, WALL_Z + 0.5], solid("#16191b", { roughness: 0.45, metalness: 0.5 }));
+  // Rack units down the front, each with its own lights.
+  for (let unit = 0; unit < 9; unit++) {
+    const y = 2.0 - unit * 0.215;
+    box(group, [1.12, 0.17, 0.02], [X, y, WALL_Z + 1.01], solid(unit % 3 === 2 ? "#2c3237" : "#22272a", { roughness: 0.4, metalness: 0.6 }));
+    for (let light = 0; light < 4; light++) {
+      rackLights.push(box(group, [0.03, 0.03, 0.01], [X - 0.46 + light * 0.07, y, WALL_Z + 1.025], new MeshBasicMaterial({ color: (unit + light) % 5 === 0 ? "#ffb020" : ACCENT })));
+    }
+    box(group, [0.5, 0.05, 0.01], [X + 0.22, y, WALL_Z + 1.025], solid("#0c0e0f", { roughness: 0.8 }));
+  }
+  // A loop of patch cables down one side.
+  for (const [tint, offset] of [["#4db8ff", 0], ["#ffb020", 0.05], ["#3ddc97", 0.1]] as const) {
+    tube(group, 0.012, 1.7, [X + 0.6 - offset * 0.2, 1.15, WALL_Z + 1.03 + offset * 0.2], new MeshBasicMaterial({ color: tint }));
+  }
+  benchBlocks.push(["rack", X - 0.7, X + 0.7, WALL_Z, WALL_Z + 1.05]);
+  VIEWING_SPOTS.rack = [X, WALL_Z + 1.95];
+}
+
+// --- Classroom: chalkboard (teaching), tutoring table, mentoring board ---
+{
+  // The chalkboard, and a podium in front of it. Teaching is the podium: the scientist stands behind
+  // it, facing the class, and picks up the lecture notes lying on it. The board is the backdrop.
+  const X = 120;
+  const PODIUM_X = X + 2.6;
+  const PODIUM_Z = WALL_Z + 1.55;
+  const group = station("teaching", "Teaching", [PODIUM_X, 0.85, PODIUM_Z], [1.0, 1.7, 1.0], 4.6);
+  box(group, [4.6, 1.9, 0.06], [X, 2.4, WALL_Z + 0.03], solid("#6b4a2b", { roughness: 0.6 }));
+  picture(group, [4.4, 1.7], [X, 2.4, WALL_Z + 0.065], drawn(1024, 400, (ctx) => {
+    ctx.fillStyle = "#23382f";
+    ctx.fillRect(0, 0, 1024, 400);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+    for (let smear = 0; smear < 40; smear++) ctx.fillRect(Math.random() * 1024, Math.random() * 400, 120 + Math.random() * 200, 10 + Math.random() * 16);
+    ctx.fillStyle = "#f3f1e6";
+    ctx.font = "600 46px 'Caveat', 'Comic Sans MS', cursive";
+    ctx.fillText("Physics 1 & 2", 40, 70);
+    ctx.font = "500 38px 'Caveat', 'Comic Sans MS', cursive";
+    ctx.fillText("F = ma", 60, 150);
+    ctx.fillText("E = ½mv² + mgh", 60, 205);
+    ctx.fillText("∮ E · dA = Q / ε₀", 60, 260);
+    ctx.fillText("V = IR", 60, 315);
+    // A block on a slope, the first picture of every mechanics course.
+    ctx.strokeStyle = "#f3f1e6";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(600, 330);
+    ctx.lineTo(960, 330);
+    ctx.lineTo(960, 130);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(790, 218);
+    ctx.rotate(-0.507);
+    ctx.strokeRect(-36, -52, 72, 52);
+    ctx.restore();
+    ctx.fillText("θ", 650, 322);
+  }));
+  box(group, [4.2, 0.05, 0.12], [X, 1.43, WALL_Z + 0.1], solid("#6b4a2b", { roughness: 0.6 }));
+  box(group, [0.6, 1.15, 0.5], [PODIUM_X, 0.575, PODIUM_Z], walnut);
+  // The reading top slopes down toward the speaker, who stands on the board side of it.
+  const podiumTop = box(group, [0.7, 0.05, 0.6], [PODIUM_X, 1.17, PODIUM_Z], walnut);
+  podiumTop.rotation.x = -0.18;
+  // The lecture notes lying on it.
+  const notes = picture(group, [0.34, 0.44], [PODIUM_X, 1.2, PODIUM_Z - 0.02], drawn(170, 220, (ctx) => {
+    ctx.fillStyle = "#fbf6c9";
+    ctx.fillRect(0, 0, 170, 220);
+    ctx.fillStyle = "#1f4d8a";
+    ctx.fillRect(14, 16, 110, 9);
+    textLines(ctx, 14, 40, 140, 11, "rgba(31, 77, 138, 0.55)", 15);
+  }));
+  notes.rotation.x = -Math.PI / 2 - 0.18;
+  benchBlocks.push(["teaching", PODIUM_X - 0.4, PODIUM_X + 0.4, PODIUM_Z - 0.3, PODIUM_Z + 0.3]);
+  VIEWING_SPOTS.teaching = [PODIUM_X, PODIUM_Z - 0.82];
+}
+{
+  // The tutoring table: two chairs, an open book and a worksheet.
+  const X = 130;
+  const group = station("tutoring", "Tutoring", [X, 0.9, WALL_Z + 1.4], [2.3, 1.7, 2.6], 4.8);
+  // The table stands out from the wall. The student sits on the wall side, and the tutor's place is
+  // on the room side, facing them across it.
+  const TABLE_Z = WALL_Z + 1.45;
+  box(group, [1.9, 0.08, 1.0], [X, 0.95, TABLE_Z], oak);
+  for (const x of [-0.85, 0.85]) for (const z of [-0.4, 0.4]) box(group, [0.07, 0.91, 0.07], [X + x, 0.455, TABLE_Z + z], frame);
+  // Two chairs: [how far from the wall the seat is, which way its back is].
+  for (const [seatZ, back] of [[0.55, -1], [2.58, 1]] as const) {
+    // The tutor's chair, the one the scientist sits in, is a little higher than the student's.
+    const lift = back > 0 ? SEAT_LIFT : 0;
+    box(group, [0.42, 0.06, 0.42], [X, 0.5 + lift, WALL_Z + seatZ], solid("#2b3238", { roughness: 0.9 }));
+    box(group, [0.42, 0.5, 0.05], [X, 0.8 + lift, WALL_Z + seatZ + back * 0.2], solid("#2b3238", { roughness: 0.9 }));
+    for (const lx of [-0.18, 0.18]) for (const lz of [-0.17, 0.17]) box(group, [0.035, 0.47 + lift, 0.035], [X + lx, 0.235 + lift / 2, WALL_Z + seatZ + lz], frame);
+  }
+  // This table is higher and further from the chair than a classroom desk, so the arms reach further.
+  seatedStudent(group, [X, WALL_Z + 0.55], 0, 0.53, "#3f6fa8", "#c08a5e", "#2b1d12", [-1.15, -1.1]);
+  const book = picture(group, [0.5, 0.36], [X - 0.45, 0.995, TABLE_Z], drawn(256, 184, (ctx) => {
+    ctx.fillStyle = "#f6f7f3";
+    ctx.fillRect(0, 0, 256, 184);
+    ctx.fillStyle = "#c9ccc6";
+    ctx.fillRect(126, 0, 4, 184);
+    textLines(ctx, 14, 20, 96, 10, "#9aa29d", 15);
+    textLines(ctx, 142, 20, 96, 6, "#9aa29d", 15);
+    ctx.strokeStyle = "#0b7a53";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let x = 0; x <= 90; x += 3) ctx.lineTo(146 + x, 150 - 30 * Math.sin(x / 14));
+    ctx.stroke();
+  }));
+  book.rotation.x = -Math.PI / 2;
+  const sheet = picture(group, [0.3, 0.4], [X + 0.5, 0.993, TABLE_Z + 0.05], drawn(150, 200, (ctx) => {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 150, 200);
+    ctx.fillStyle = "#1c2421";
+    ctx.font = "600 17px 'Caveat', cursive";
+    ["2x + 3 = 11", "x = 4  ✓", "d/dx x² = 2x", "∫ 2x dx = x²"].forEach((line, row) => ctx.fillText(line, 12, 34 + row * 42));
+  }));
+  sheet.rotation.set(-Math.PI / 2, 0, 0.12);
+  benchBlocks.push(["tutoring", X - 1.0, X + 1.0, WALL_Z, WALL_Z + 1.97]);
+  benchBlocks.push(["tutoring", X - 0.26, X + 0.26, WALL_Z + 2.33, WALL_Z + 2.88]);
+  // The scientist sits in the tutor's chair, facing the student. They step in from the side, between
+  // the chair and the table, as at the office desk.
+  APPROACH.tutoring = [X - 0.62, WALL_Z + 2.58 - SIT_BACK];
+  VIEWING_SPOTS.tutoring = [X, WALL_Z + 2.58 - SIT_BACK];
+}
+{
+  // The mentoring board: a pinboard of notes and photos on the wall.
+  const X = 140;
+  const group = station("mentoring", "Mentoring", [X, 2.2, WALL_Z + 0.1], [3.0, 1.7, 0.25], 5.0);
+  box(group, [3.0, 1.7, 0.07], [X, 2.2, WALL_Z + 0.035], solid("#b08a5c", { roughness: 0.7 }));
+  box(group, [2.84, 1.54, 0.03], [X, 2.2, WALL_Z + 0.08], corkBoard);
+  const notes = ["#fff3a8", "#bfe6ff", "#ffd0c2", "#c8f2d8", "#fff3a8", "#e3d2ff"];
+  notes.forEach((tint, index) => {
+    const note = picture(group, [0.5, 0.5], [X - 1.05 + (index % 3) * 1.05, 2.58 - Math.floor(index / 3) * 0.75, WALL_Z + 0.1], drawn(128, 128, (ctx) => {
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, 128, 128);
+      textLines(ctx, 14, 26, 100, 5, "rgba(0, 0, 0, 0.45)", 18);
+      ctx.fillStyle = "#c0392b";
+      ctx.beginPath();
+      ctx.arc(64, 12, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }));
+    note.rotation.z = (index % 2 ? 1 : -1) * 0.07;
+  });
+  VIEWING_SPOTS.mentoring = [X, WALL_Z + 1.7];
+}
+// Rows of student desks in the middle of the classroom. They are scenery, and something to walk round.
+for (let row = 0; row < 2; row++) {
+  for (let seat = 0; seat < 2; seat++) {
+    const x = CLASS_X - 2.3 + seat * 2.9;
+    const z = 1.0 + row * 1.9;
+    box(root, [1.1, 0.05, 0.6], [x, 0.76, z], oak);
+    for (const lx of [-0.5, 0.5]) for (const lz of [-0.25, 0.25]) box(root, [0.04, 0.74, 0.04], [x + lx, 0.37, z + lz], frame);
+    box(root, [0.4, 0.05, 0.4], [x, 0.46, z + 0.62], solid("#2b3238", { roughness: 0.9 }));
+    box(root, [0.4, 0.42, 0.04], [x, 0.7, z + 0.82], solid("#2b3238", { roughness: 0.9 }));
+    for (const lx of [-0.17, 0.17]) for (const lz of [0.46, 0.8]) box(root, [0.03, 0.44, 0.03], [x + lx, 0.22, z + lz], frame);
+    blocks(x - 0.55, x + 0.55, z - 0.3, z + 0.85);
+    // A student in the chair, facing the chalkboard.
+    const look = [
+      ["#b5483a", "#e2b48f", "#6b4423"],
+      ["#3f8f6a", "#8d5a3b", "#1c1512"],
+      ["#d9a441", "#c08a5e", "#2b2b2b"],
+      ["#6a5acd", "#e8c2a0", "#a0522d"],
+    ][row * 2 + seat];
+    seatedStudent(root, [x, z + 0.62], Math.PI, 0.485, look[0], look[1], look[2]);
+  }
+}
+// Signs over the two doorways, one facing each room.
+{
+  const sign = (text: string, x: number, z: number, facing: number) => {
+    const plate = picture(root, [1.5, 0.34], [x + facing * 0.12, 2.82, z], drawn(440, 100, (ctx) => {
+      ctx.fillStyle = "#0d2219";
+      ctx.fillRect(0, 0, 440, 100);
+      ctx.fillStyle = "#3ddc97";
+      ctx.font = "600 46px 'Geist Mono', ui-monospace, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, 220, 53);
+    }), true);
+    plate.rotation.y = facing * (Math.PI / 2);
+  };
+  sign("← OFFICE", DOORWAYS[0][0], DOORWAYS[0][1], 1);
+  sign("LAB →", DOORWAYS[0][0], DOORWAYS[0][1], -1);
+  sign("CLASSROOM →", DOORWAYS[1][0], DOORWAYS[1][1], -1);
+  sign("← LAB", DOORWAYS[1][0], DOORWAYS[1][1], 1);
+}
+
+// --- Double-slit bench: a game, beside the laser table ---
+{
+  const X = 170;
+  const group = station("slit", "Double slit · game", [X, 1.2, WALL_Z + 0.75], [2.5, 1.6, 1.3], 4.6);
+  box(group, [2.4, 0.12, 1.1], [X, 0.98, WALL_Z + 0.7], solid("#2c3134", { roughness: 0.4, metalness: 0.7 }));
+  for (const x of [-1.1, 1.1]) for (const z of [0.25, 1.15]) box(group, [0.09, 0.92, 0.09], [X + x, 0.46, WALL_Z + z], frame);
+  // Left to right along the bench: the source, a plate with two slits, and the screen the pattern lands on.
+  box(group, [0.4, 0.16, 0.18], [X - 0.95, 1.14, WALL_Z + 0.7], dark);
+  box(group, [0.02, 0.05, 0.05], [X - 0.74, 1.14, WALL_Z + 0.7], new MeshBasicMaterial({ color: "#7df9c6" }));
+  tube(group, 0.02, 0.12, [X - 0.15, 1.1, WALL_Z + 0.7], steel);
+  box(group, [0.02, 0.3, 0.5], [X - 0.15, 1.3, WALL_Z + 0.7], solid("#1c2023", { roughness: 0.5 }));
+  for (const z of [-0.05, 0.05]) box(group, [0.024, 0.16, 0.025], [X - 0.15, 1.3, WALL_Z + 0.7 + z], new MeshBasicMaterial({ color: "#7df9c6" }));
+  const beams = new MeshBasicMaterial({ color: "#7df9c6", transparent: true, opacity: 0.45 });
+  tube(group, 0.006, 0.6, [X - 0.45, 1.3, WALL_Z + 0.7], beams, "x");
+  for (const lean of [-0.35, -0.12, 0.12, 0.35]) {
+    const ray = tube(group, 0.005, 1.05, [X + 0.37, 1.3, WALL_Z + 0.7 + lean * 0.55], beams, "x");
+    ray.rotation.y = -lean * 0.9;
+  }
+  tube(group, 0.02, 0.12, [X + 0.9, 1.1, WALL_Z + 0.7], steel);
+  box(group, [0.03, 0.5, 0.9], [X + 0.92, 1.36, WALL_Z + 0.7], dark);
+  const fringes = picture(group, [0.84, 0.44], [X + 0.9, 1.36, WALL_Z + 0.7], drawn(256, 128, (ctx) => {
+    ctx.fillStyle = "#04100b";
+    ctx.fillRect(0, 0, 256, 128);
+    // Bright and dark bands, strongest in the middle.
+    for (let x = 0; x < 256; x++) {
+      const offset = (x - 128) / 128;
+      const level = Math.cos(offset * 9) ** 2 * Math.exp(-offset * offset * 3);
+      ctx.fillStyle = `rgba(125, 249, 198, ${level.toFixed(3)})`;
+      ctx.fillRect(x, 0, 1, 128);
+    }
+  }), true);
+  fringes.rotation.y = -Math.PI / 2;
+  benchBlocks.push(["slit", X - 1.25, X + 1.25, WALL_Z + 0.1, WALL_Z + 1.3]);
+  VIEWING_SPOTS.slit = [X, WALL_Z + 2.0];
+}
+
 // --- The shelf, the gas cylinders and the fridge ---
 // These were built with the room, as scenery. Each gets a click box, outline and label here, laid out
 // against the back wall like every other object, then moved onto the scenery it belongs to below.
 station("shelf", "Resume & CV", [20, 1.2, WALL_Z + 0.3], [2.4, 2.4, 0.6], 5.2);
-VIEWING_SPOTS.shelf = [20, WALL_Z + 1.5];
+// Close enough to reach the box.
+// They stand a step to the left of the box, so it opens beside them and not behind their back.
+VIEWING_SPOTS.shelf = [19.86, WALL_Z + 1.25];
 station("gas", "Gas laws · game", [30, 0.85, WALL_Z + 0.3], [1.3, 1.7, 0.55], 4.2);
 VIEWING_SPOTS.gas = [30, WALL_Z + 1.45];
 station("fridge", "About me", [40, 1.0, WALL_Z + 0.42], [0.9, 2.0, 0.85], 4.6);
-VIEWING_SPOTS.fridge = [40, WALL_Z + 1.75];
+VIEWING_SPOTS.fridge = [40.12, WALL_Z + 1.95];
+
+for (const id of ["laser", "scope", "gas", "pendulum", "beam", "slit"]) stations.find((entry) => entry.id === id)!.quiet = true;
 
 // ----- Where each object stands -----
 // Every object above is built against the back wall. Here each one is moved to its wall: "from" is its
@@ -1435,24 +2114,49 @@ VIEWING_SPOTS.fridge = [40, WALL_Z + 1.75];
 const PLACES: Record<string, { from: number; to: [number, number]; turn: number }> = {
   // No object sits above or in front of another, so the scientist can walk right up to each one.
   whiteboard: { from: -2.5, to: [-6.6, WALL_Z], turn: 0 },
-  awards: { from: 0.7, to: [-2.9, WALL_Z], turn: 0 },
-  // The phone is on the back wall between the computer desk and the door.
-  phone: { from: 90, to: [4.55, WALL_Z], turn: 0 },
-  // The lanyard rack hangs on the right wall, just past the gas cylinders.
-  badges: { from: 80, to: [SIDE_X, 0.15], turn: -Math.PI / 2 },
-  computer: { from: 0.7, to: [1.7, WALL_Z], turn: 0 },
-  posters: { from: -5.6, to: [-SIDE_X, 0.2], turn: Math.PI / 2 },
-  papers: { from: -5.6, to: [-SIDE_X, 3.9], turn: Math.PI / 2 },
-  stm: { from: 4.1, to: [SIDE_X, 2.9], turn: -Math.PI / 2 },
-  shelf: { from: 20, to: [-SIDE_X, FRONT_Z - 1.6], turn: Math.PI / 2 },
+  // --- The office, on the left: the engineer's side of the site ---
+  // Every wall of the office is used. Back wall: the computer desk and the phone, leaving the corner
+  // by the doorway clear. Far wall: the shelf. Front wall: the award plaques and the server rack.
+  // The wall shared with the lab: the lanyard rack, beside the doorway.
+  computer: { from: 0.7, to: [-WEST_X + 2.0, WALL_Z], turn: 0 },
+  phone: { from: 90, to: [-WEST_X + 4.75, WALL_Z], turn: 0 },
+  shelf: { from: 20, to: [-WEST_X, 1.6], turn: Math.PI / 2 },
+  awards: { from: 0.7, to: [-WEST_X + 2.4, OFFICE_FRONT], turn: Math.PI },
+  rack: { from: 110, to: [-WEST_X + 6.7, OFFICE_FRONT], turn: Math.PI },
+  photos: { from: 180, to: [-WEST_X + 4.75, OFFICE_FRONT], turn: Math.PI },
+  badges: { from: 80, to: [-INNER, 1.6], turn: -Math.PI / 2 },
+  // The office's way out, in the back wall beside the doorway to the lab.
+  "door-office": { from: 150, to: [-(SIDE_X + 0.2) - 1.55, WALL_Z], turn: 0 },
+  // --- The classroom, on the right: teaching, tutoring and mentoring ---
+  "door-class": { from: 160, to: [EAST_X - 1.5, WALL_Z], turn: 0 },
+  // Back wall, left to right: chalkboard and lectern, phone, exit door. Far wall: the tutoring table.
+  // Front wall: the mentoring board.
+  teaching: { from: 120, to: [CLASS_X - 2.0, WALL_Z], turn: 0 },
+  tutoring: { from: 130, to: [EAST_X, 2.4], turn: -Math.PI / 2 },
+  mentoring: { from: 140, to: [CLASS_X + 0.5, CLASS_FRONT], turn: Math.PI },
+  // One physics demonstration, as a classroom has: the pendulum, in the front corner.
+  pendulum: { from: 60, to: [INNER + 1.9, CLASS_FRONT], turn: Math.PI },
+  // --- The lab, in the middle ---
+  "phone-lab": { from: 92, to: [4.5, WALL_Z], turn: 0 },
+  research: { from: 100, to: [1.7, WALL_Z], turn: 0 },
+
+
+  // The doorway to the office is in the back corner of this wall, so the poster board starts past it.
+  posters: { from: -5.6, to: [-SIDE_X, 0.7], turn: Math.PI / 2 },
+  // The publications table is against the back wall, beside the second scientist.
+  // The table was built 0.7 out from its wall. It is set back by 0.65 here so it stands against it.
+  papers: { from: -5.6, to: [-3.35, WALL_Z - 0.65], turn: 0 },
+  // The two microscopes stand in the middle of the lab, the first things seen on walking in.
+  stm: { from: 4.1, to: [-2.7, 0.5], turn: 0 },
   gas: { from: 30, to: [SIDE_X, WALL_Z + 0.92], turn: -Math.PI / 2 },
-  fridge: { from: 40, to: [SIDE_X, FRONT_Z - 0.9], turn: -Math.PI / 2 },
-  afm: { from: 50, to: [0, FRONT_Z], turn: Math.PI },
+  fridge: { from: 40, to: [SIDE_X, FRIDGE_Z], turn: -Math.PI / 2 },
+  afm: { from: 50, to: [2.7, 0.5], turn: 0 },
   // The two in the middle face the back wall, so they are worked from the side nearer the front.
-  pendulum: { from: 60, to: [-3.1, 1.7], turn: 0 },
-  beam: { from: 70, to: [3.1, 1.7], turn: 0 },
-  laser: { from: -4.6, to: [-4.6, FRONT_Z], turn: Math.PI },
-  scope: { from: 4.4, to: [4.6, FRONT_Z], turn: Math.PI },
+  // The four games stand in a row along the front wall, evenly spaced across its width.
+  laser: { from: -4.6, to: [-SIDE_X * 0.75, LAB_FRONT], turn: Math.PI },
+  slit: { from: 170, to: [-SIDE_X * 0.25, LAB_FRONT], turn: Math.PI },
+  scope: { from: 4.4, to: [SIDE_X * 0.25, LAB_FRONT], turn: Math.PI },
+  beam: { from: 70, to: [SIDE_X * 0.75, LAB_FRONT], turn: Math.PI },
 };
 // A floor point given in an object's back-wall coordinates, moved to where the object now stands.
 function moved(id: string, x: number, z: number): [number, number] {
@@ -1473,12 +2177,6 @@ for (const entry of stations) {
   entry.place.position.set(origin[0], 0, origin[1]);
   const centre = moved(entry.id, entry.centre.x, entry.centre.z);
   entry.centre.set(centre[0], entry.centre.y, centre[1]);
-}
-// The plaques were built high up, above the desk. On their own stretch of wall they hang at eye level.
-{
-  const awards = stations.find((entry) => entry.id === "awards")!;
-  awards.place.position.y = -1.75;
-  awards.centre.y -= 1.75;
 }
 // At the door they stand facing it, just clear of the leaf as it swings open.
 VIEWING_SPOTS.door = [DOOR_X - 0.1, WALL_Z + 1.9];
@@ -1517,7 +2215,7 @@ for (const [id, aimY, distance] of [["posters", 1.9, 5.6], ["whiteboard", 1.9, 5
 const DOOR_SPOT: [number, number] = [DOOR_X - 0.2, WALL_Z + 1.3];
 const BODY = 0.3; // how much room the scientist takes up
 const REACH = 1.4; // how close they must be to an object to use it
-const HOME = new Vector3(0.2, 0, WALL_Z + 6.6);
+const HOME = new Vector3(0.6, 0, WALL_Z + 5.9);
 const WALK_SPEED = 4.2; // floor units a second
 const LOOK_SECONDS = 0.75; // how long they look before the object opens
 const resident = person("#b97d55", "#3a2a1e", "#3ddc97", false);
@@ -1536,7 +2234,7 @@ picture(resident.upper, [0.13, 0.055], [0.085, 1.3 - WAIST, 0.118], drawn(208, 8
 
 // ----- A colleague -----
 // Another scientist stands in the room. Walk up to them and they say something useful about the lab.
-// They stand to the left of the computer desk, between it and the award plaques.
+// They stand in the lab, to the left of the research workstation.
 const COLLEAGUE = new Vector3(-0.85, 0, WALL_Z + 1.0);
 const colleague = person("#e2b48f", "#8a4b2a", "#ffb020", false);
 colleague.group.position.copy(COLLEAGUE);
@@ -1544,11 +2242,13 @@ colleague.group.rotation.y = 0;
 root.add(colleague.group);
 blocks(COLLEAGUE.x - 0.25, COLLEAGUE.x + 0.25, COLLEAGUE.z - 0.25, COLLEAGUE.z + 0.25);
 const COLLEAGUE_LINES = [
-  "Welcome to the lab. Walk up to anything and press E.",
-  "The microscope on the right wall is a scan of Dave's career.",
-  "Five of these benches are physics games. Try the laser table.",
-  "The storage shelf holds every job. The fridge is about Dave.",
-  "Want to get in touch? Pick up the phone, right of the computer.",
+  "Welcome to Dr. Dave's Lab. Start with the STM, the microscope in the middle on the left: it scans through Dave's career.",
+  "Walk up to anything and press E to open it. Esc puts it down again.",
+  "The two microscopes in the middle are the research: a career on one, life outside work on the other.",
+  "The office is through the door in the back left corner: the software work, resume and server rack.",
+  "The classroom is through the door on the right: teaching, tutoring and mentoring.",
+  "Some of the benches round the walls are physics games. Walk up to one and see.",
+  "Want to get in touch? There is a phone on the wall here in the lab, and one in the office.",
 ];
 function speech(text: string) {
   const texture = drawn(1024, 200, (ctx) => {
@@ -1588,7 +2288,9 @@ heldPaper.visible = false;
 resident.elbows[1].add(heldPaper);
 // 0 standing normally, 1 fully into the action for the selected object.
 let acting = 0;
-let actingKind: "sit" | "peer" | "pick" | "call" | null = null;
+let actingKind: "sit" | "peer" | "pick" | "call" | "open" | null = null;
+// Which object the action is being done at: the fridge and the shelf box both open.
+let actingAt: string | null = null;
 // The handset in their hand while they are on the phone. The one on the wall is hidden meanwhile.
 const heldHandset = handsetShape();
 heldHandset.position.set(0, -0.3, 0.03);
@@ -1625,7 +2327,7 @@ const floorPoint = new Vector3();
 const labelAt = new Vector3();
 
 function blocked(x: number, z: number) {
-  if (Math.abs(x) > SIDE_X - BODY || z < WALL_Z + BODY || z > FRONT_Z - BODY) return true;
+  if (x < -WEST_X + BODY || x > EAST_X - BODY || z < WALL_Z + BODY || z > FRONT_Z - BODY) return true;
   return obstacles.some(([minX, maxX, minZ, maxZ]) => x > minX - BODY && x < maxX + BODY && z > minZ - BODY && z < maxZ + BODY);
 }
 
@@ -1655,9 +2357,9 @@ function clearWalk(fromX: number, fromZ: number, toX: number, toZ: number) {
 // The floor is cut into small squares. A search over the free squares finds the shortest way between
 // two points, and the result is then straightened wherever a direct walk is clear.
 const CELL = 0.3;
-const GRID_X = Math.ceil((SIDE_X * 2) / CELL);
+const GRID_X = Math.ceil((BUILD_X * 2) / CELL);
 const GRID_Z = Math.ceil((FRONT_Z - WALL_Z) / CELL);
-const cellX = (column: number) => -SIDE_X + (column + 0.5) * CELL;
+const cellX = (column: number) => -BUILD_X + (column + 0.5) * CELL;
 const cellZ = (row: number) => WALL_Z + (row + 0.5) * CELL;
 let freeCells: Uint8Array | null = null;
 function freeGrid() {
@@ -1767,6 +2469,7 @@ function stationNear() {
   let best: string | null = null;
   let bestGap = REACH;
   for (const entry of stations) {
+    if (!inThisRoom(entry)) continue;
     const shape = (entry.hit.geometry as BoxGeometry).parameters;
     const sideways = Math.abs(Math.sin(entry.turn)) > 0.5;
     // Things hung flat on a wall are treated as half a metre deep, so standing in front of them is in reach.
@@ -1837,6 +2540,411 @@ defineExpose({ contactAt, walkTime });
 let lastScreen = -1;
 
 const { camera: activeCamera, renderer, scene } = useTres();
+// Without this the closed view stays in memory. See the composable for why.
+useReleaseScene();
+
+// ----- Making the rooms look lived in: shading, windows, fittings and clutter -----
+// None of this can be opened or walked into. It is scenery.
+
+// --- Soft shading where surfaces meet, which flat lighting leaves out ---
+// One gradient, dark along its top edge and clear at the bottom, laid wherever a wall meets the
+// floor, the ceiling or another wall.
+const shadeTexture = drawn(8, 64, (ctx) => {
+  const fade = ctx.createLinearGradient(0, 0, 0, 64);
+  fade.addColorStop(0, "rgba(0, 0, 0, 0.42)");
+  fade.addColorStop(0.45, "rgba(0, 0, 0, 0.12)");
+  fade.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, 8, 64);
+});
+const shadeMaterial = new MeshBasicMaterial({ map: shadeTexture, transparent: true, depthWrite: false });
+// A strip of that shading. onFloor lays it flat. turn faces a wall strip into the room, or points
+// the dark edge of a floor strip at its wall. spin turns the strip in its own plane.
+function shade(length: number, width: number, at: [number, number, number], turn: number, onFloor: boolean, spin = 0) {
+  const strip = new Mesh(new PlaneGeometry(length, width), shadeMaterial);
+  strip.position.set(...at);
+  if (onFloor) strip.rotation.set(-Math.PI / 2, 0, turn);
+  else strip.rotation.set(0, turn, spin);
+  strip.renderOrder = 1;
+  root.add(strip);
+}
+// Each room as [west, east, back, front].
+const ROOMS: [number, number, number, number][] = [
+  [-WEST_X, -INNER, WALL_Z, OFFICE_FRONT],
+  [-SIDE_X, SIDE_X, WALL_Z, LAB_FRONT],
+  [INNER, EAST_X, WALL_Z, CLASS_FRONT],
+];
+for (const [west, east, back, front] of ROOMS) {
+  const wide = east - west;
+  const deep = front - back;
+  const midX = (west + east) / 2;
+  const midZ = (back + front) / 2;
+  const EDGE = 0.75;
+  // The four walls of the room: [a point on it, the angle it faces, its length].
+  const walls: [number, number, number, number][] = [
+    [midX, back, 0, wide],
+    [midX, front, Math.PI, wide],
+    [west, midZ, Math.PI / 2, deep],
+    [east, midZ, -Math.PI / 2, deep],
+  ];
+  for (const [x, z, faces, length] of walls) {
+    const nx = Math.sin(faces);
+    const nz = Math.cos(faces);
+    // On the floor along the foot of the wall, and on the wall under the ceiling.
+    shade(length, EDGE, [x + nx * (EDGE / 2), 0.006, z + nz * (EDGE / 2)], faces, true);
+    shade(length, 0.6, [x + nx * 0.014, CEILING_Y - 0.3, z + nz * 0.014], faces, false);
+    // Up each end of the wall, where it meets the next one.
+    for (const end of [-1, 1]) {
+      const along = (length / 2 - 0.3) * end;
+      shade(CEILING_Y, 0.6, [x + nx * 0.014 + Math.cos(faces) * along, CEILING_Y / 2, z + nz * 0.014 - Math.sin(faces) * along], faces, false, (-end * Math.PI) / 2);
+    }
+  }
+}
+
+// A soft dark patch on the floor under every bench, desk and cabinet, so they sit on the floor
+// instead of floating over it.
+const contactTexture = drawn(128, 128, (ctx) => {
+  ctx.shadowColor = "rgba(0, 0, 0, 0.6)";
+  ctx.shadowBlur = 22;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+  ctx.fillRect(30, 30, 68, 68);
+});
+const contactMaterial = new MeshBasicMaterial({ map: contactTexture, transparent: true, depthWrite: false });
+for (const [minX, maxX, minZ, maxZ] of obstacles) {
+  const wide = maxX - minX;
+  const deep = maxZ - minZ;
+  // Walls and the closed-off space behind the rooms are obstacles too. They are skipped by size.
+  if (wide < 0.3 || deep < 0.3 || wide > 4 || deep > 4) continue;
+  const patch = new Mesh(new PlaneGeometry(wide * 1.9, deep * 1.9), contactMaterial);
+  patch.rotation.x = -Math.PI / 2;
+  patch.position.set((minX + maxX) / 2, 0.008, (minZ + maxZ) / 2);
+  patch.renderOrder = 2;
+  root.add(patch);
+}
+
+// --- Windows, and the daylight they throw on the floor ---
+const skyTexture = drawn(256, 256, (ctx) => {
+  const sky = ctx.createLinearGradient(0, 0, 0, 256);
+  sky.addColorStop(0, "#8fc0ea");
+  sky.addColorStop(0.7, "#d5e8f5");
+  sky.addColorStop(1, "#eef4f2");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 256, 256);
+  // A few clouds.
+  ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+  for (const [x, y, size] of [[50, 60, 26], [84, 52, 34], [120, 64, 24], [190, 104, 22], [216, 98, 28]]) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, size, size * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Trees and a far building along the bottom.
+  ctx.fillStyle = "#8a9aa6";
+  ctx.fillRect(150, 176, 60, 80);
+  ctx.fillStyle = "#4f7a56";
+  for (let tree = 0; tree < 9; tree++) {
+    ctx.beginPath();
+    ctx.arc(tree * 32 + 10, 232 - ((tree * 37) % 22), 30, 0, Math.PI * 2);
+    ctx.fill();
+  }
+});
+const sunTexture = drawn(128, 256, (ctx) => {
+  // Four panes of light leaning to one side, brightest by the wall and fading into the room.
+  ctx.filter = "blur(5px)";
+  for (const [column, row] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const fade = ctx.createLinearGradient(0, 20, 0, 240);
+    fade.addColorStop(0, "rgba(255, 244, 214, 0.55)");
+    fade.addColorStop(1, "rgba(255, 244, 214, 0.16)");
+    ctx.fillStyle = fade;
+    const top = 22 + row * 108;
+    const left = 14 + column * 42;
+    ctx.beginPath();
+    ctx.moveTo(left + row * 14, top);
+    ctx.lineTo(left + 36 + row * 14, top);
+    ctx.lineTo(left + 36 + (row + 1) * 14, top + 100);
+    ctx.lineTo(left + (row + 1) * 14, top + 100);
+    ctx.fill();
+  }
+});
+const sunMaterial = new MeshBasicMaterial({ map: sunTexture, transparent: true, depthWrite: false });
+const windowTrim = solid("#eef0ee", { roughness: 0.5 });
+// x and z are a point on the wall, faces is the angle the wall faces into the room.
+function windowAt(x: number, z: number, faces: number, width: number) {
+  const HEIGHT = 1.5;
+  const SILL = 1.25;
+  const pane = new Group();
+  pane.position.set(x, 0, z);
+  pane.rotation.y = faces;
+  picture(pane, [width, HEIGHT], [0, SILL + HEIGHT / 2, 0.02], skyTexture, true);
+  // The frame, a bar each way across the glass, and the sill.
+  for (const side of [-1, 1]) box(pane, [0.07, HEIGHT + 0.14, 0.08], [(side * (width + 0.07)) / 2, SILL + HEIGHT / 2, 0.04], windowTrim);
+  for (const y of [SILL - 0.035, SILL + HEIGHT + 0.035]) box(pane, [width + 0.14, 0.07, 0.08], [0, y, 0.04], windowTrim);
+  box(pane, [0.04, HEIGHT, 0.05], [0, SILL + HEIGHT / 2, 0.04], windowTrim);
+  box(pane, [width, 0.04, 0.05], [0, SILL + HEIGHT / 2, 0.04], windowTrim);
+  box(pane, [width + 0.3, 0.04, 0.2], [0, SILL - 0.09, 0.1], windowTrim);
+  root.add(pane);
+  // The patch of daylight on the floor in front of it.
+  const LENGTH = 3.0;
+  const sun = new Mesh(new PlaneGeometry(width * 1.25, LENGTH), sunMaterial);
+  sun.rotation.set(-Math.PI / 2, 0, faces);
+  sun.position.set(x + Math.sin(faces) * (0.35 + LENGTH / 2), 0.012, z + Math.cos(faces) * (0.35 + LENGTH / 2));
+  sun.renderOrder = 3;
+  root.add(sun);
+}
+// The lab's windows are in its front wall, between the game benches.
+for (const x of [-SIDE_X * 0.5, 0, SIDE_X * 0.5]) windowAt(x, LAB_FRONT, Math.PI, 1.7);
+// The classroom's are in its far wall, either side of the tutoring table. The office has two in its.
+for (const z of [-0.55, 4.75]) windowAt(EAST_X, z, -Math.PI / 2, 1.5);
+for (const z of [-1.5, 3.45]) windowAt(-WEST_X, z, Math.PI / 2, 1.2);
+
+// --- Fittings: what every real room has on its walls and ceiling ---
+const clocks: { hour: Group; minute: Group; second: Group }[] = [];
+function clockAt(x: number, y: number) {
+  const clock = new Group();
+  clock.position.set(x, y, WALL_Z + 0.03);
+  tube(clock, 0.2, 0.04, [0, 0, 0], solid("#1c2023", { roughness: 0.4 }), "z");
+  const face = picture(clock, [0.36, 0.36], [0, 0, 0.022], drawn(128, 128, (ctx) => {
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = "#f6f7f3";
+    ctx.beginPath();
+    ctx.arc(64, 64, 62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#1c2421";
+    for (let tick = 0; tick < 12; tick++) {
+      const angle = (tick / 12) * Math.PI * 2;
+      ctx.lineWidth = tick % 3 === 0 ? 5 : 2;
+      ctx.beginPath();
+      ctx.moveTo(64 + Math.sin(angle) * 48, 64 - Math.cos(angle) * 48);
+      ctx.lineTo(64 + Math.sin(angle) * 57, 64 - Math.cos(angle) * 57);
+      ctx.stroke();
+    }
+  }));
+  (face.material as MeshStandardMaterial).transparent = true;
+  const hand = (length: number, thick: number, colour: string) => {
+    const pivot = new Group();
+    pivot.position.z = 0.026;
+    box(pivot, [thick, length, 0.004], [0, length / 2 - 0.015, 0], new MeshBasicMaterial({ color: colour }));
+    clock.add(pivot);
+    return pivot;
+  };
+  clocks.push({ hour: hand(0.09, 0.016, "#1c2421"), minute: hand(0.14, 0.011, "#1c2421"), second: hand(0.15, 0.005, "#c0392b") });
+  root.add(clock);
+}
+clockAt(-0.85, 3.0);
+clockAt(-WEST_X + 5.7, 2.9);
+clockAt(CLASS_X + 2.3, 2.9);
+
+// A fire extinguisher and a light switch beside each exit door.
+const extinguisherRed = solid("#c0261c", { roughness: 0.35, metalness: 0.2 });
+function byTheDoor(x: number, switchX: number) {
+  tube(root, 0.075, 0.42, [x, 0.95, WALL_Z + 0.1], extinguisherRed);
+  const dome = new Mesh(new SphereGeometry(0.075, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), extinguisherRed);
+  dome.position.set(x, 1.16, WALL_Z + 0.1);
+  root.add(dome);
+  tube(root, 0.02, 0.07, [x, 1.26, WALL_Z + 0.1], dark);
+  box(root, [0.1, 0.02, 0.03], [x + 0.03, 1.3, WALL_Z + 0.1], dark);
+  const hose = tube(root, 0.012, 0.3, [x + 0.09, 1.12, WALL_Z + 0.1], dark);
+  hose.rotation.z = 0.2;
+  box(root, [0.05, 0.3, 0.02], [x, 1.0, WALL_Z + 0.02], frame);
+  picture(root, [0.2, 0.2], [x, 1.62, WALL_Z + 0.012], drawn(64, 64, (ctx) => {
+    ctx.fillStyle = "#c0261c";
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(26, 12, 12, 30);
+    ctx.fillRect(22, 8, 20, 6);
+    ctx.fillRect(18, 46, 28, 8);
+  }));
+  box(root, [0.085, 0.125, 0.012], [switchX, 1.22, WALL_Z + 0.006], solid("#f1f2f0", { roughness: 0.4 }));
+  box(root, [0.025, 0.045, 0.012], [switchX, 1.23, WALL_Z + 0.014], solid("#dcdedb", { roughness: 0.4 }));
+}
+byTheDoor(DOOR_X + 1.0, DOOR_X - 0.8);
+byTheDoor(-(SIDE_X + 0.2) - 1.55 - 0.95, -(SIDE_X + 0.2) - 1.55 + 0.8);
+byTheDoor(EAST_X - 1.5 + 0.95, EAST_X - 1.5 - 0.8);
+
+// Air vents and sprinkler heads in the ceiling.
+const grille = drawn(64, 64, (ctx) => {
+  ctx.fillStyle = "#c2c7c5";
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = "#4b5250";
+  for (let slat = 0; slat < 7; slat++) ctx.fillRect(6, 7 + slat * 8, 52, 4);
+});
+for (const [west, east, back, front] of ROOMS) {
+  for (const [fx, fz] of [[0.25, 0.3], [0.75, 0.7]]) {
+    const vent = picture(root, [0.58, 0.58], [west + (east - west) * fx, CEILING_Y - 0.004, back + (front - back) * fz], grille);
+    vent.rotation.x = Math.PI / 2;
+    vent.userData.noShadow = true;
+  }
+  for (const [fx, fz] of [[0.3, 0.75], [0.7, 0.28], [0.5, 0.5]]) {
+    const x = west + (east - west) * fx;
+    const z = back + (front - back) * fz;
+    tube(root, 0.016, 0.07, [x, CEILING_Y - 0.035, z], frame).userData.noShadow = true;
+    tube(root, 0.04, 0.008, [x, CEILING_Y - 0.075, z], frame).userData.noShadow = true;
+  }
+}
+
+// --- Clutter: the things that say whose rooms these are ---
+{
+  // The office desk. DESK turns the desk's own coordinates into the room's.
+  const DESK = -WEST_X + 2.0 - 0.7;
+  const TOP = 1.05;
+  // A coffee mug, with coffee in it. Everything on the desk is a little larger than life, so it
+  // reads from across the room.
+  const mug = solid("#2f6f8f", { roughness: 0.35 });
+  tube(root, 0.065, 0.15, [DESK - 0.3, TOP + 0.075, WALL_Z + 1.62], mug);
+  tube(root, 0.057, 0.004, [DESK - 0.3, TOP + 0.149, WALL_Z + 1.62], solid("#2b1a10", { roughness: 0.2 }));
+  const handle = new Mesh(new TorusGeometry(0.042, 0.012, 8, 16), mug);
+  handle.position.set(DESK - 0.225, TOP + 0.078, WALL_Z + 1.62);
+  root.add(handle);
+  // A pot of pens.
+  tube(root, 0.06, 0.15, [DESK + 2.08, TOP + 0.075, WALL_Z + 1.45], solid("#3a4044", { roughness: 0.6 }));
+  ["#c0392b", "#1f4d8a", "#1c2421", "#d9a441"].forEach((colour, pen) => {
+    const stick = tube(root, 0.008, 0.22, [DESK + 2.058 + (pen % 2) * 0.045, TOP + 0.2, WALL_Z + 1.43 + Math.floor(pen / 2) * 0.045], solid(colour));
+    stick.rotation.z = (pen - 1.5) * 0.1;
+  });
+  // An eight ball and a cue ball: pool league.
+  const eight = drawn(128, 64, (ctx) => {
+    ctx.fillStyle = "#101214";
+    ctx.fillRect(0, 0, 128, 64);
+    ctx.fillStyle = "#f3f1e6";
+    ctx.beginPath();
+    ctx.arc(96, 30, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#101214";
+    ctx.font = "700 17px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("8", 96, 31);
+  });
+  const eightBall = new Mesh(new SphereGeometry(0.05, 24, 16), new MeshStandardMaterial({ map: eight, roughness: 0.12 }));
+  eightBall.position.set(DESK + 1.78, TOP + 0.05, WALL_Z + 1.75);
+  eightBall.rotation.x = 0.35;
+  root.add(eightBall);
+  const cueBall = new Mesh(new SphereGeometry(0.05, 24, 16), solid("#f3f1e6", { roughness: 0.12 }));
+  cueBall.position.set(DESK + 1.95, TOP + 0.05, WALL_Z + 1.78);
+  root.add(cueBall);
+  // Sticky notes along the bottom of the left monitor.
+  ["#ffe66b", "#ff9fb0", "#9fe0ff"].forEach((colour, note) => {
+    const sticky = box(root, [0.12, 0.12, 0.002], [DESK - 0.62 + note * 0.15, TOP + 0.31 + (note % 2) * 0.015, WALL_Z + 1.12], solid(colour, { roughness: 0.9 }));
+    sticky.rotation.set(-0.08, 0.16, (note - 1) * 0.06);
+  });
+  // A desk lamp at the right-hand end.
+  tube(root, 0.11, 0.025, [DESK + 2.12, TOP + 0.012, WALL_Z + 0.98], dark);
+  const stem = tube(root, 0.014, 0.6, [DESK + 2.06, TOP + 0.3, WALL_Z + 0.98], frame);
+  stem.rotation.z = 0.2;
+  const lampShade = new Mesh(new CylinderGeometry(0.05, 0.12, 0.16, 20), dark);
+  lampShade.position.set(DESK + 1.94, TOP + 0.61, WALL_Z + 1.0);
+  lampShade.rotation.z = 0.5;
+  root.add(lampShade);
+
+  // Pennants over the monitors: the teams.
+  const teams: [string, string, string][] = [
+    ["CELTICS", "#0b7a3e", "#ffffff"],
+    ["COLTS", "#12357a", "#ffffff"],
+    ["KENTUCKY", "#0033a0", "#ffffff"],
+    ["USC TROJANS", "#990000", "#ffcc00"],
+  ];
+  teams.forEach(([name, cloth, ink], index) => {
+    const flag = picture(root, [0.9, 0.34], [DESK - 0.75 + index * 0.98, 2.78, WALL_Z + 0.015], drawn(360, 136, (ctx) => {
+      ctx.clearRect(0, 0, 360, 136);
+      ctx.fillStyle = cloth;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(360, 68);
+      ctx.lineTo(0, 136);
+      ctx.fill();
+      ctx.fillStyle = ink;
+      ctx.fillRect(0, 0, 14, 136);
+      ctx.font = "700 40px 'Geist', system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.fillText(name, 26, 70, 210);
+    }));
+    const cloth3d = flag.material as MeshStandardMaterial;
+    cloth3d.transparent = true;
+    cloth3d.alphaTest = 0.5;
+    flag.userData.noShadow = true;
+  });
+
+  // On the floor under the window: a rugby ball and a basketball. A pool cue leans in the corner.
+  // A match rugby ball: longer than it is wide and pointed at the ends, four panels with seams
+  // between them, a band of colour toward each end, and the laced valve panel.
+  const rugbyProfile: Vector2[] = [];
+  for (let step = 0; step <= 28; step++) {
+    const t = (step / 28) * Math.PI;
+    rugbyProfile.push(new Vector2(0.1 * Math.pow(Math.sin(t), 1.15) + 0.0005, -0.15 * Math.cos(t)));
+  }
+  const rugbySkin = drawn(512, 256, (ctx) => {
+    ctx.fillStyle = "#f4f1e6";
+    ctx.fillRect(0, 0, 512, 256);
+    // Pimpled grip.
+    ctx.fillStyle = "rgba(0, 0, 0, 0.05)";
+    for (let y = 2; y < 256; y += 5) for (let x = (y % 10) / 2; x < 512; x += 5) ctx.fillRect(x, y, 2, 2);
+    // A swept band of colour toward each end. The canvas's height runs along the ball.
+    for (const [from, to] of [[26, 70], [186, 230]]) {
+      ctx.fillStyle = "#12357a";
+      ctx.fillRect(0, from, 512, to - from);
+      ctx.fillStyle = "#c0261c";
+      ctx.fillRect(0, from < 128 ? to - 9 : from, 512, 9);
+    }
+    // Four seams running end to end.
+    ctx.fillStyle = "#2a2a2a";
+    for (let seam = 0; seam < 4; seam++) ctx.fillRect(seam * 128 + 62, 0, 4, 256);
+    // Stitches across one seam, in the middle.
+    ctx.fillStyle = "#f4f1e6";
+    for (let stitch = 0; stitch < 7; stitch++) ctx.fillRect(52, 98 + stitch * 10, 24, 4);
+  });
+  const rugby = new Mesh(new LatheGeometry(rugbyProfile, 32), new MeshStandardMaterial({ map: rugbySkin, roughness: 0.55 }));
+  // It lies on its side, on a low kicking tee.
+  // Turned side-on to the middle of the room, so its shape shows.
+  rugby.rotation.set(Math.PI / 2, 0, -0.8);
+  rugby.scale.setScalar(1.15);
+  rugby.position.set(-WEST_X + 0.6, 0.15, 3.45);
+  root.add(rugby);
+  tube(root, 0.07, 0.035, [-WEST_X + 0.6, 0.018, 3.45], solid("#e06a1b", { roughness: 0.7 }));
+  const basketball = new Mesh(new SphereGeometry(0.12, 24, 16), solid("#c9642a", { roughness: 0.8 }));
+  basketball.position.set(-WEST_X + 0.45, 0.12, 2.9);
+  root.add(basketball);
+  for (const turn of [0, Math.PI / 2]) {
+    const seam = new Mesh(new TorusGeometry(0.1205, 0.003, 6, 40), solid("#1c1410"));
+    seam.position.copy(basketball.position);
+    seam.rotation.y = turn;
+    root.add(seam);
+  }
+  const cue = new Mesh(new CylinderGeometry(0.006, 0.014, 1.45, 12), grained("#d9b979", "#8a6a30"));
+  // It leans on the front wall, clear of the window and its sill.
+  cue.position.set(-WEST_X + 0.75, 0.72, OFFICE_FRONT - 0.11);
+  cue.rotation.set(0.12, 0, 0.05);
+  root.add(cue);
+}
+{
+  // The research desk in the lab: a notebook with a pen across it, and a box of gloves.
+  const DESK = 1.7;
+  const TOP = 1.13;
+  const notebook = box(root, [0.22, 0.02, 0.3], [DESK - 0.92, TOP + 0.01, WALL_Z + 0.78], solid("#1d3b2f", { roughness: 0.7 }));
+  notebook.rotation.y = 0.15;
+  const page = picture(root, [0.2, 0.28], [DESK - 0.92, TOP + 0.0215, WALL_Z + 0.78], drawn(100, 140, (ctx) => {
+    ctx.fillStyle = "#f6f7f3";
+    ctx.fillRect(0, 0, 100, 140);
+    textLines(ctx, 8, 14, 84, 12, "rgba(31, 77, 138, 0.5)", 10);
+  }));
+  page.rotation.set(-Math.PI / 2, 0, 0.15);
+  const pen = tube(root, 0.005, 0.14, [DESK - 0.9, TOP + 0.027, WALL_Z + 0.78], solid("#1c2421"), "x");
+  pen.rotation.y = 0.6;
+  box(root, [0.24, 0.07, 0.12], [DESK - 0.9, TOP + 0.035, WALL_Z + 0.35], solid("#6e8fc7", { roughness: 0.8 }));
+  box(root, [0.1, 0.004, 0.05], [DESK - 0.9, TOP + 0.072, WALL_Z + 0.35], solid("#e9ecf2", { roughness: 0.9 }));
+}
+// The classroom: paper and a pencil on each desk, and a bag on the floor beside it.
+for (let row = 0; row < 2; row++) {
+  for (let seat = 0; seat < 2; seat++) {
+    const x = CLASS_X - 2.3 + seat * 2.9;
+    const z = 1.0 + row * 1.9;
+    const sheet = box(root, [0.21, 0.003, 0.29], [x - 0.05, 0.787, z + 0.05], solid("#f6f7f3", { roughness: 0.9 }));
+    sheet.rotation.y = (row - seat) * 0.12;
+    const pencil = tube(root, 0.004, 0.16, [x + 0.14, 0.791, z + 0.05], solid("#e0b23a"), "z");
+    pencil.rotation.z = 0.3;
+    const bag = box(root, [0.3, 0.4, 0.17], [x + 0.72, 0.2, z + 0.7], solid(["#2f4f7a", "#7a2f3a", "#33573d", "#4a4a52"][row * 2 + seat], { roughness: 0.9 }));
+    bag.rotation.y = 0.3 - seat * 0.5;
+    box(root, [0.22, 0.14, 0.03], [x + 0.72 + Math.sin(bag.rotation.y) * 0.1, 0.14, z + 0.7 + Math.cos(bag.rotation.y) * 0.1], solid("#1c2023", { roughness: 0.9 })).rotation.y = bag.rotation.y;
+  }
+}
 
 // Everything solid casts and receives shadows. Screens, signs, labels and click boxes do not.
 root.traverse((object: any) => {
@@ -1862,10 +2970,14 @@ function prepareEnvironment() {
 }
 const { onBeforeRender } = useLoop();
 
+// True when an object is in the room the scientist is standing in. Walls are solid: an object next
+// door cannot be seen, pointed at or reached, however close it is on the other side.
+const inThisRoom = (entry: Station) => roomOf(entry.centre.x) === roomOf(residentAt.x);
+
 function stationUnder(point: { x: number; y: number }, camera: any) {
   pointer.set(point.x, point.y);
   raycaster.setFromCamera(pointer, camera);
-  const hit = raycaster.intersectObjects(stations.map((entry) => entry.hit))[0];
+  const hit = raycaster.intersectObjects(stations.filter(inThisRoom).map((entry) => entry.hit))[0];
   return hit ? (hit.object.userData.id as string) : null;
 }
 
@@ -1889,7 +3001,7 @@ onBeforeRender(({ delta, elapsed }) => {
       const ray = raycaster.ray;
       if (ray.direction.y < -0.01) {
         ray.at(-ray.origin.y / ray.direction.y, floorPoint);
-        const goalX = Math.max(-SIDE_X + BODY, Math.min(SIDE_X - BODY, floorPoint.x));
+        const goalX = Math.max(-WEST_X + BODY, Math.min(EAST_X - BODY, floorPoint.x));
         const goalZ = Math.max(WALL_Z + BODY, Math.min(FRONT_Z - BODY, floorPoint.z));
         // A click on furniture is not a place to stand.
         if (!blocked(goalX, goalZ)) {
@@ -1946,6 +3058,16 @@ onBeforeRender(({ delta, elapsed }) => {
     labelMaterial.color.copy(entry.id === hoveredVisitor ? ACCENT : LABEL_IDLE);
   }
 
+  // The light that casts shadows covers one room at a time: the one the scientist is in.
+  {
+    const [west, east] = roomWalls(roomOf(residentAt.x));
+    const centre = (west + east) / 2;
+    overhead.position.x = centre + 1.5;
+    overhead.target.position.x = centre;
+    fill.position.x = centre - 2;
+    fill.target.position.x = centre;
+  }
+
   // ----- The resident scientist -----
   // With an object selected they walk to it and look at it. Otherwise the visitor steers them with the
   // keyboard, or sends them to a spot on the floor with a click.
@@ -1972,6 +3094,7 @@ onBeforeRender(({ delta, elapsed }) => {
       if (ACTIONS[viewed.id]) {
         acting = 1;
         actingKind = ACTIONS[viewed.id].kind;
+        actingAt = viewed.id;
       } else acting = 0;
     }
     if (residentTarget !== viewed.id) {
@@ -2039,10 +3162,15 @@ onBeforeRender(({ delta, elapsed }) => {
     // A foot lands each time the stride swings through the middle. The page plays the footstep.
     if (walking && stride * lastStride < 0) control.onStep?.();
     lastStride = stride;
+    // Which room they are in (-1 office, 0 lab, 1 classroom), for the page's background sounds.
+    control.room = roomOf(at.x);
 
     // Once they have arrived at an object that has an action, they ease into it. Leaving, they ease out.
     const action = residentTarget && !walking && !path.length ? ACTIONS[residentTarget] : undefined;
-    if (action) actingKind = action.kind;
+    if (action) {
+      actingKind = action.kind;
+      actingAt = residentTarget;
+    }
     const pace = action ? dt / action.seconds : -dt / 0.5;
     acting = control.reduced ? (action ? 1 : 0) : Math.max(0, Math.min(1, acting + pace));
     if (acting === 0) actingKind = null;
@@ -2059,12 +3187,16 @@ onBeforeRender(({ delta, elapsed }) => {
     // The handset is in the hand from the moment it leaves the cradle.
     const onThePhone = actingKind === "call" && acting > 0.45;
     heldHandset.visible = onThePhone;
-    if (wallHandset) wallHandset.visible = !onThePhone;
+    // Only the phone being used loses its handset from the wall.
+    for (const [id, handset] of Object.entries(wallHandsets)) handset.visible = !(onThePhone && id === (residentTarget ?? standingAt));
     if (actingKind === "sit") {
       // Hips down to the seat, thighs level, hands to the keyboard.
-      sink = 0.31 * eased;
+      // The seat is higher at the computers than at the tutoring table. On the higher seat the
+      // thighs slope down a little, so the feet still reach the floor.
+      const high = actingAt !== "tutoring";
+      sink = (0.31 - (high ? DESK_SEAT_LIFT : SEAT_LIFT)) * eased;
       back = SIT_BACK * eased;
-      thigh = -1.5 * eased;
+      thigh = (high ? -1.28 : -1.5) * eased;
       bend = 0.3 * eased;
       shoulder = -0.75 * eased;
       elbow = -0.12 - 0.55 * eased;
@@ -2081,6 +3213,13 @@ onBeforeRender(({ delta, elapsed }) => {
       shoulder = -1.2 * reach * (1 - toEar) - 0.75 * toEar;
       elbow = -0.12 - 0.5 * reach * (1 - toEar) - 2.15 * toEar;
       nod = -0.05 * toEar;
+    } else if (actingKind === "open") {
+      // The right arm reaches out to the handle, pulls the door round, then comes back down.
+      oneArm = true;
+      // At the shelf the hand stays on the lid, holding the box open.
+      const reach = actingAt === "shelf" ? Math.min(1, acting / 0.5) * (1 - 0.25 * Math.max(0, (acting - 0.6) / 0.4)) : Math.sin(Math.PI * Math.min(1, acting / 0.85));
+      shoulder = -1.15 * reach;
+      elbow = -0.12 - 0.35 * reach;
     } else if (actingKind === "pick") {
       // Reach down to the stack, then straighten up holding a paper and read it.
       // The table top is at 1.05, so the hands have to come up over its edge and out above the stack.
@@ -2121,7 +3260,8 @@ onBeforeRender(({ delta, elapsed }) => {
     else if (acting > 0 || (residentTarget && ACTIONS[residentTarget] && !path.length)) {
       // Square to the wall, facing the object.
       // With the paper in hand they turn round to the room, so the visitor can see them read it.
-      facing = wallTurn + (actingKind === "pick" && acting > 0.62 && residentTarget ? 0.25 : Math.PI);
+      const acted = ACTIONS[residentTarget ?? standingAt ?? ""];
+      facing = acted?.faceRoom ? wallTurn : wallTurn + (actingKind === "pick" && acting > 0.62 && residentTarget ? 0.25 : Math.PI);
       pitch = -nod;
     } else if (residentTarget && !path.length) {
       const flat = Math.hypot(residentLook.x - at.x, residentLook.z - at.z);
@@ -2152,6 +3292,77 @@ onBeforeRender(({ delta, elapsed }) => {
       bubble.visible = material.opacity > 0.02;
     });
   }
+  // The office's and the classroom's exit doors swing open while they are in use, and shut again after.
+  for (const door of moreDoors) {
+    door.clock = control.reduced
+      ? props.selected === door.id ? 0.5 : 0
+      : Math.min(0.5, Math.max(0, door.clock + (props.selected === door.id ? dt : -dt * 1.6)));
+    const open = door.clock / 0.5;
+    door.leaf.rotation.y = 1.85 * open * open * (3 - 2 * open);
+  }
+  // The filing cabinet's top drawer slides out once the scientist is standing at it.
+  if (cabinetDrawer) {
+    const want = standingAt === "photos" && props.selected === "photos" ? 1 : 0;
+    drawerOut = control.reduced ? want : Math.max(0, Math.min(1, drawerOut + (want ? dt : -dt) / 0.6));
+    cabinetDrawer.position.z = WALL_Z + 0.625 + 0.42 * drawerOut * drawerOut * (3 - 2 * drawerOut);
+  }
+  // The fridge door follows the scientist's hand: it starts to move once they have hold of the handle.
+  if (fridgeDoor) {
+    const pull = actingKind === "open" && actingAt === "fridge" ? Math.max(0, Math.min(1, (acting - 0.3) / 0.7)) : 0;
+    fridgeDoor.rotation.y = -1.9 * pull * pull * (3 - 2 * pull);
+  }
+  // The box on the shelf: pulled out to the edge first, then the lid goes up.
+  if (shelfBox && shelfLid) {
+    const smooth = (value: number) => value * value * (3 - 2 * value);
+    const mine = actingKind === "open" && actingAt === "shelf";
+    const slide = mine ? smooth(Math.max(0, Math.min(1, (acting - 0.25) / 0.35))) : 0;
+    const lift = mine ? smooth(Math.max(0, Math.min(1, (acting - 0.6) / 0.4))) : 0;
+    shelfBox.position.x = 0.24 * slide;
+    shelfLid.rotation.z = 1.05 * lift;
+  }
+  if (!control.reduced) {
+    // Screens: code scrolling, the AFM's scan line, and the rack's activity lights.
+    if (codeTexture) codeTexture.offset.y = (elapsed * 0.012) % 1;
+    if (afmLine) afmLine.position.y = 1.72 + 0.26 - ((elapsed * 0.09) % 1) * 0.52;
+    rackLights.forEach((light, index) => {
+      // Each light has its own rhythm. Most are on most of the time.
+      light.visible = Math.sin(elapsed * (2.1 + (index % 7) * 0.9) + index * 1.7) > -0.55 - (index % 3) * 0.2;
+    });
+    // Students: each looks down at their paper and writes, then up at the board. Every so often
+    // one of them puts a hand up.
+    const asking = Math.floor(elapsed / 9) % (students.length + 2);
+    const raise = Math.sin(Math.min(1, (elapsed % 9) / 1.2) * Math.PI * 0.5) * Math.sin(Math.min(1, (9 - (elapsed % 9)) / 1.2) * Math.PI * 0.5);
+    for (const student of students) {
+      const cycle = Math.sin(elapsed * 0.33 + student.turn * 1.9);
+      const down = Math.max(0, Math.min(1, cycle * 2 + 0.5)); // 1 while writing, 0 while looking up
+      student.head.rotation.x = -0.06 + 0.34 * down;
+      student.head.rotation.y = (1 - down) * 0.25 * Math.sin(elapsed * 0.21 + student.turn);
+      student.upper.rotation.x = 0.1 + 0.07 * down;
+      const up = student.turn === asking ? raise : 0;
+      // The right hand writes: small quick movements at the wrist end of the forearm.
+      const scribble = down * (1 - up) * Math.sin(elapsed * 9 + student.turn) * 0.035;
+      student.arms[1].rotation.x = student.reach[0] * (1 - up) - 2.75 * up;
+      student.arms[1].rotation.z = 0.07 + scribble;
+      student.elbows[1].rotation.x = student.reach[1] * (1 - up) - 0.25 * up + scribble;
+    }
+    // The colleague is never quite still: breathing, and a slow shift of weight.
+    colleague.upper.rotation.x = 0.012 * Math.sin(elapsed * 1.5);
+    colleague.upper.rotation.z = 0.02 * Math.sin(elapsed * 0.37);
+    colleague.head.rotation.x = 0.05 * Math.sin(elapsed * 0.5 + 1);
+    colleague.group.position.y = 0.004 * Math.sin(elapsed * 1.5);
+  }
+  // The wall clocks show the visitor's own time.
+  {
+    const now = new Date();
+    const seconds = now.getSeconds() + now.getMilliseconds() / 1000;
+    const minutes = now.getMinutes() + seconds / 60;
+    const hours = (now.getHours() % 12) + minutes / 60;
+    for (const clock of clocks) {
+      clock.second.rotation.z = -(control.reduced ? 0 : Math.floor(seconds) / 60) * Math.PI * 2;
+      clock.minute.rotation.z = -(minutes / 60) * Math.PI * 2;
+      clock.hour.rotation.z = -(hours / 12) * Math.PI * 2;
+    }
+  }
   // The pendulum on its stand swings all the time.
   if (pendulumArm && !control.reduced) pendulumArm.rotation.z = 0.38 * Math.sin(elapsed * 3.1);
 
@@ -2162,7 +3373,12 @@ onBeforeRender(({ delta, elapsed }) => {
   }
 
   // Where the camera should be: close to the selected object, or far enough back to see the room.
-  const target = stations.find((entry) => entry.id === props.selected);
+  const chosen = stations.find((entry) => entry.id === props.selected);
+  // On a long walk, to another room say, the camera stays with the scientist and only moves out to
+  // the object once they are nearly there. Otherwise it would sit watching an empty bench.
+  const spotOf = chosen ? VIEWING_SPOTS[chosen.id] : undefined;
+  const stillFar = Boolean(spotOf) && Math.hypot(spotOf![0] - at.x, spotOf![1] - at.z) > 5.5;
+  const target = stillFar ? undefined : chosen;
   if (target) {
     const fit = (target.width * 0.72) / (HALF_FOV_TAN * aspect);
     // The distances were set for a narrower lens, so they are scaled to frame the object the same way.
@@ -2175,8 +3391,10 @@ onBeforeRender(({ delta, elapsed }) => {
     let camX = 0;
     let camZ = 0;
     for (;;) {
-      camX = Math.max(-SIDE_X + 0.4, Math.min(SIDE_X - 0.4, aim.x + Math.sin(target.turn) * out));
-      camZ = Math.max(WALL_Z + 0.4, Math.min(FRONT_Z - 0.4, aim.z + Math.cos(target.turn) * out));
+      // Kept inside the room the object is in.
+      const [west, east] = roomWalls(roomOf(aim.x));
+      camX = Math.max(west + 0.4, Math.min(east - 0.4, aim.x + Math.sin(target.turn) * out));
+      camZ = Math.max(WALL_Z + 0.4, Math.min(roomFront(roomOf(aim.x)) - 0.4, aim.z + Math.cos(target.turn) * out));
       if (out <= 1.8 || !insideFurniture(camX, camZ, target.id)) break;
       out -= 0.25;
     }
@@ -2194,8 +3412,10 @@ onBeforeRender(({ delta, elapsed }) => {
     let camZ = 0;
     // If the spot behind them is inside a bench, the camera comes in closer until it is clear.
     for (;;) {
-      camX = Math.max(-SIDE_X + KEEP, Math.min(SIDE_X - KEEP, at.x - forward.x * behind));
-      camZ = Math.max(WALL_Z + KEEP, Math.min(FRONT_Z - KEEP, at.z - forward.z * behind));
+      // Kept inside the room the scientist is in, so it never looks through a wall.
+      const [west, east] = roomWalls(roomOf(at.x));
+      camX = Math.max(west + KEEP, Math.min(east - KEEP, at.x - forward.x * behind));
+      camZ = Math.max(WALL_Z + KEEP, Math.min(roomFront(roomOf(at.x)) - KEEP, at.z - forward.z * behind));
       if (behind <= 0.4 || !insideFurniture(camX, camZ, null)) break;
       behind -= 0.25;
     }
@@ -2223,7 +3443,9 @@ onBeforeRender(({ delta, elapsed }) => {
     // The object in focus needs no label: the panel beside it says what it is.
     // A label right in front of the camera would fill the screen, so it fades out as the camera nears it.
     const nearness = Math.min(1, Math.max(0, (camera.position.distanceTo(entry.label.getWorldPosition(labelAt)) - 1.6) / 1.4));
-    const faded = (!props.selected ? 1 : entry.id === props.selected ? 0 : 0.25) * nearness;
+    // Labels are drawn over everything so they stay readable, which would also show them through
+    // walls. So only the labels of the room the scientist is in are shown.
+    const faded = inThisRoom(entry) && !entry.quiet ? (!props.selected ? 1 : entry.id === props.selected ? 0 : 0.25) * nearness : 0;
     (entry.label.material as SpriteMaterial).opacity += (faded - (entry.label.material as SpriteMaterial).opacity) * Math.min(1, dt * 6);
   }
 
@@ -2234,6 +3456,7 @@ onBeforeRender(({ delta, elapsed }) => {
       lastScreen = tick;
       drawScreen(elapsed);
       drawScope(elapsed);
+      drawSim(elapsed);
       drawStmScreen(elapsed);
     }
     sampleGlow?.color.setRGB(1, 0.5 + 0.12 * Math.sin(elapsed * 2), 0.2);
